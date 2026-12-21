@@ -95,4 +95,20 @@ describe('aheadView: каждые N часов', () => {
     const water = { kind: 'hourly', minutes: 120, from: 9, to: 21, id: 'w', title: 'вода', startDate: '2026-10-01', active: true } as Rule;
     expect(aheadView(data([], [water])).rules.map((r) => r.label)).toEqual(['каждые 2 часа, 9:00–21:00']);
   });
+
+  it('на один день — «только завтра»', () => {
+    const tv = { kind: 'hourly', minutes: 60, from: 9, to: 21, oneDay: true, id: 'tv', title: 'телевизор', active: true };
+    const labels = aheadView(
+      data([], [
+        { ...tv, startDate: '2026-10-25' } as Rule,
+        { ...tv, id: 'tv2', startDate: TODAY } as Rule,
+        { ...tv, id: 'tv3', startDate: '2026-10-30' } as Rule,
+      ]),
+    ).rules.map((r) => r.label);
+    expect(labels).toEqual([
+      'каждый час, 9:00–21:00 · только завтра',
+      'каждый час, 9:00–21:00 · только сегодня',
+      'каждый час, 9:00–21:00 · только пт, 30 октября',
+    ]);
+  });
 });

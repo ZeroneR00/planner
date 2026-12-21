@@ -297,6 +297,15 @@ describe('правка из «Повторяется»', () => {
     expect(saveRule((d) => toggleWeekday(d, TODAY, CLOCK, 4))).toEqual({ putRules: [{ ...r, weekdays: [2, 4] }] });
   });
 
+  it('«каждый час» на один день: переименовали — правило то же, «только этот день» остаётся', () => {
+    const tv = rule({ kind: 'hourly', minutes: 60, from: 9, to: 21, oneDay: true }, { title: 'телевизор', startDate: TOMORROW });
+    const d = data([], [tv]);
+    const { edit, draft } = startRuleEdit(d, tv);
+    expect(draft.repeat).toEqual({ manual: true, value: { kind: 'hourly', minutes: 60, from: 9, to: 21, oneDay: true } });
+    const changes = saveEdit(d, edit, resolveWhen(retitle('снять телевизор')(draft), d.today, CLOCK), NOW, makeId);
+    expect(changes).toEqual({ putRules: [{ ...tv, title: 'снять телевизор' }] });
+  });
+
   it('«Один раз» — правило выключено, обычная задача на ближайший день', () => {
     const changes = saveRule((d) => pickRepeat(d, null));
     expect(changes?.putRules).toEqual([{ ...r, active: false }]);

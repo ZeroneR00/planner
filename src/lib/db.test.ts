@@ -397,6 +397,55 @@ describe('каждые N часов в базе', () => {
     expect(loadData(db, TODAY).rules).toStrictEqual([water, plain]);
   });
 
+  it('на один день — после записи и чтения то же, у обычного флага нет', () => {
+    const once: Rule = {
+      kind: 'hourly',
+      minutes: 60,
+      from: 9,
+      to: 21,
+      oneDay: true,
+      id: 'tv',
+      title: 'снять телевизор',
+      startDate: TODAY,
+      active: true,
+    };
+    const { oneDay: _oneDay, ...plain } = once;
+    const water: Rule = { ...plain, id: 'w', title: 'вода' };
+    writeChanges(db, { putRules: [once, water] });
+    expect(loadData(db, TODAY).rules).toStrictEqual([once, water]);
+  });
+
+  it('смена дня убирает вчерашнее «на один день», сегодняшнее и обычное остаются', () => {
+    const hourly = (id: string, startDate: string, oneDay: boolean): Rule => ({
+      kind: 'hourly',
+      minutes: 60,
+      from: 9,
+      to: 21,
+      ...(oneDay ? { oneDay: true } : {}),
+      id,
+      title: id,
+      startDate,
+      active: true,
+    });
+    writeChanges(db, {
+      putRules: [hourly('past', YESTERDAY, true), hourly('today', TODAY, true), hourly('water', YESTERDAY, false)],
+    });
+    const data = startDay(db, makeEnv());
+    expect(data.rules.map((r) => r.id).sort()).toEqual(['today', 'water']);
+    expect(loadData(db, TODAY).rules.map((r) => r.id).sort()).toEqual(['today', 'water']);
+  });
+
+  it('версия 8 → 9: старые правила без флага «на один день»', () => {
+    const old = openTestDb();
+    for (const version of [0, 1, 2, 3, 4, 5, 6, 7]) old.execSync(at(MIGRATIONS, version));
+    old.execSync('PRAGMA user_version = 8');
+    const insert = 'INSERT INTO rules (id, title, kind, every, window_from, window_to, start_date, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
+    old.runSync(insert, ['h', 'вода', 'hourly', 120, 9, 21, '2026-10-01', 1]);
+    expect(migrate(old)).toBe(8);
+    expect(MIGRATIONS).toHaveLength(9);
+    expect(loadData(old, TODAY).rules[0]).not.toHaveProperty('oneDay');
+  });
+
   it('версия 5 → 6: правила на месте', () => {
     const old = openTestDb();
     for (const version of [0, 1, 2, 3, 4]) old.execSync(at(MIGRATIONS, version));
@@ -435,7 +484,6 @@ describe('каждые N часов в базе', () => {
     old.runSync(insert, ['s', 'стикер', null, 1, BEFORE, '2026-11-20T12:00:00.000Z']);
     old.runSync(insert, ['t', 'задача', '2026-11-20', 0, BEFORE, '2026-11-20T12:00:00.000Z']);
     expect(migrate(old)).toBe(7);
-    expect(MIGRATIONS).toHaveLength(8);
     const rows = old.getAllSync<{ id: string; missed_on: string | null }>('SELECT id, missed_on FROM tasks ORDER BY id', []);
     expect(rows).toEqual([
       { id: 's', missed_on: '2026-11-19' },

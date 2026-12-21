@@ -123,7 +123,13 @@ describe('reminderActionChanges: каждые N часов', () => {
     expect(act('h:w:2026-10-18T11:00', 'done', '11:05', [], [{ ...water, active: false }])).toBeNull();
   });
 
-  it('повтор-«донималка» задачи — как основное уведомление', () => {
+  it('на один день: «Сделано» убирает дело целиком', () => {
+    const tv: Rule = { ...water, id: 'tv', minutes: 60, oneDay: true, startDate: '2026-10-18' };
+    expect(act('h:tv:2026-10-18T11:00', 'done', '11:05', [], [tv])).toEqual({ removeRules: ['tv'] });
+    expect(act('h:tv:2026-10-18T11:00', 'done', '11:05', [], [])).toBeNull();
+  });
+
+  it('старый повтор-«донималка» задачи — как основное уведомление', () => {
     const a = task({ id: 'a', time: '15:00' });
     expect(act('t:a:2026-10-18T15:00:n3', 'done', '15:30', [a])).toEqual(act('t:a:2026-10-18T15:00', 'done', '15:30', [a]));
     expect(act('t:a:2026-10-18T15:00:n3', 'done', '15:30', [a])).not.toBeNull();

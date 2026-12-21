@@ -87,6 +87,9 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE tasks ADD COLUMN missed_on TEXT;  -- 'YYYY-MM-DD'; только у вернувшегося стикера
   UPDATE tasks SET missed_on = date(updated_at, 'localtime', '-1 day') WHERE returned = 1;
   `,
+  `
+  ALTER TABLE rules ADD COLUMN one_day INTEGER;  -- только hourly: 1 — только в день start_date
+  `,
 ];
 
 /** Доводит схему до последней версии. Возвращает версию до миграции: 0 — база только что создана. */
@@ -131,6 +134,7 @@ type RuleRow = {
   window_from: number | null;
   window_to: number | null;
   done_slot: string | null;
+  one_day: number | null;
   start_date: string;
   active: number;
   time: string | null;
@@ -140,7 +144,7 @@ type RuleRow = {
 const TASK_COLUMNS =
   'id, title, date, time, photo, done, done_at, sort_order, rule_id, returned, missed_on, created_at, updated_at';
 const RULE_COLUMNS =
-  'id, title, kind, weekdays, month, month_day, every, window_from, window_to, done_slot, start_date, active, time, photo';
+  'id, title, kind, weekdays, month, month_day, every, window_from, window_to, done_slot, one_day, start_date, active, time, photo';
 
 function placeholders(columns: string): string {
   return columns
@@ -241,6 +245,7 @@ function ruleFromRow(row: RuleRow): Rule {
         minutes: required(row.every, 'every', row), // шаг в минутах
         from: required(row.window_from, 'window_from', row),
         to: required(row.window_to, 'window_to', row),
+        ...(row.one_day === 1 ? { oneDay: true } : {}),
       };
     default:
       throw new Error(`Неизвестный вид повтора «${row.kind}» у правила ${row.id}`);
@@ -260,6 +265,7 @@ function ruleToParams(rule: Rule): BindValue[] {
     rule.kind === 'hourly' ? rule.from : null,
     rule.kind === 'hourly' ? rule.to : null,
     rule.doneSlot ?? null,
+    rule.kind === 'hourly' && rule.oneDay === true ? 1 : null,
     rule.startDate,
     rule.active ? 1 : 0,
     rule.time ?? null,
@@ -315,7 +321,11 @@ export function writeSettings(db: Db, patch: Partial<Settings>): void {
 export function startDay(db: Db, env: Env): PlannerData {
   const data = loadData(db, env.today);
   const diff = rollover({ ...data, now: env.now, makeId: env.makeId });
-  const changes: Changes = { putTasks: [...diff.created, ...diff.updated], removeTasks: diff.removed };
+  const changes: Changes = {
+    putTasks: [...diff.created, ...diff.updated],
+    removeTasks: diff.removed,
+    removeRules: diff.removedRules,
+  };
   writeChanges(db, changes);
   return applyChanges(data, changes);
 }

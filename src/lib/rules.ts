@@ -74,6 +74,11 @@ function pad(n: number): string {
   return String(n).padStart(2, '0');
 }
 
+/** «Каждые N часов» только в один день: «завтра … каждый час». */
+export function isOneDay(p: RepeatPattern | null): boolean {
+  return p?.kind === 'hourly' && p.oneDay === true;
+}
+
 /** Разы «каждые N минут» за день: 'HH:MM' от from:00 шагом minutes, не позже to:00. */
 export function hourlySlots(p: { minutes: number; from: number; to: number }): string[] {
   const slots: string[] = [];
@@ -156,6 +161,12 @@ export function samePattern(a: RepeatPattern | null, b: RepeatPattern | null): b
     case 'interval':
       return b.kind === 'interval' && a.days === b.days;
     case 'hourly':
-      return b.kind === 'hourly' && a.minutes === b.minutes && a.from === b.from && a.to === b.to;
+      return (
+        b.kind === 'hourly' &&
+        a.minutes === b.minutes &&
+        a.from === b.from &&
+        a.to === b.to &&
+        a.oneDay === b.oneDay
+      );
   }
 }

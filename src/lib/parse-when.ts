@@ -10,7 +10,7 @@ import {
 } from '@/lib/dates';
 import { stripIntro, TAIL } from '@/lib/intro';
 import { normalize } from '@/lib/normalize';
-import { nextOccurrence, patternFor } from '@/lib/rules';
+import { hourlySlots, nextOccurrence, patternFor } from '@/lib/rules';
 import type { RepeatPattern } from '@/lib/types';
 
 export type ParsedWhen = {
@@ -149,7 +149,10 @@ const HOURS_WINDOW = 'с\\s+(\\d{1,2})(?::00)?\\s+до\\s+(\\d{1,2})(?::00)?';
 const EVERY_STEP =
   '((?:каждые|каждый|каждую|раз\\s+в)\\s+\\d+\\s+(?:час|часа|часов|минуту|минуты|минут)' +
   '|каждый\\s+час|раз\\s+в\\s+час|ежечасно|(?:каждые|раз\\s+в)\\s+(?:полчаса|пол\\s+часа|полтора\\s+часа))';
+const REMIND_WORD = '(?:напоминать|напоминай)';
 const DEFAULT_WINDOW = { from: 9, to: 21 };
+// «Сегодня каждый час» поздно вечером, когда разы до 21:00 прошли, — до 23:00
+const LATE_WINDOW_TO = 23;
 // Не чаще раза в 15 минут: у Android лимит будильников на приложение
 const MIN_STEP = 15;
 const MAX_STEP = 720;
@@ -178,10 +181,93 @@ function hoursWindow(fromText: string | undefined, toText: string | undefined): 
   return to > from ? { from, to } : DEFAULT_WINDOW;
 }
 
+// «В следующий вторник» — вторник следующей недели (неделя с понедельника)
+const NEXT_WEEKDAY: Matcher = {
+  re: re(`\\s(?:в|во)\\s+следующ\\S*\\s+${WD}(?=\\s)`),
+  resolve: (m, today) => once(addDays(nextWeekStart(today), (weekdayNumber(group(m, 1)) + 6) % 7)),
+};
+
+// Один день: их же ищем у «каждые N часов» — тогда повтор только в этот день
+const DAY_MATCHERS: Matcher[] = [
+  {
+    // «в субботу», написанное в субботу, — следующая суббота: для сегодня есть слово «сегодня»
+    re: re(`\\s(?:в|во)\\s+${WD}(?=\\s)`),
+    resolve: (m, today) =>
+      once(nextOccurrence({ kind: 'weekly', weekdays: [weekdayNumber(group(m, 1))] }, today, false)),
+  },
+  // «на завтра купить хлеб» — «на» уходит вместе с днём
+  { re: re('\\s(?:на\\s+)?послезавтра(?=\\s)'), resolve: (_m, today) => once(addDays(today, 2)) },
+  { re: re('\\s(?:на\\s+)?завтра(?=\\s)'), resolve: (_m, today) => once(addDays(today, 1)) },
+  { re: re('\\s(?:на\\s+)?сегодня(?=\\s)'), resolve: (_m, today) => once(today) },
+  {
+    re: re('\\sчерез\\s+(?:(\\d+)\\s+)?(день|дня|дней|неделю|недели|недель|месяц|месяца|месяцев)(?=\\s)'),
+    resolve: (m, today) => {
+      const n = m[1] === undefined ? 1 : Number(m[1]);
+      const unit = group(m, 2).toLowerCase();
+      if (unit.startsWith('месяц')) return once(addMonths(today, n));
+      return once(addDays(today, unit.startsWith('недел') ? n * 7 : n));
+    },
+  },
+  {
+    re: re(`\\s(\\d{1,2})\\s+${MONTH}\\s+(\\d{4})(?:\\s+(?:года|г))?(?=\\s)`),
+    resolve: (m, today) =>
+      once(exactDate(today, Number(group(m, 3)), monthNumber(group(m, 2)), Number(group(m, 1)))),
+  },
+  {
+    // Не перед годом: прошлая дата с годом не должна разобраться как дата без года
+    re: re(`\\s(\\d{1,2})\\s+${MONTH}(?!\\s+\\d{4}(?=\\s))(?=\\s)`),
+    resolve: (m, today) => once(upcoming(today, monthNumber(group(m, 2)), Number(group(m, 1)))),
+  },
+  {
+    re: re('\\s(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})(?=\\s)'),
+    resolve: (m, today) =>
+      once(exactDate(today, Number(group(m, 3)), Number(group(m, 2)), Number(group(m, 1)))),
+  },
+  {
+    // «в 10.12» — время, если такое время бывает; «в 27.08» — дата
+    re: re('\\s(?:(в|к)\\s+)?(\\d{1,2})\\.(\\d{1,2})(?=\\s)'),
+    resolve: (m, today) => {
+      const first = group(m, 2);
+      const second = group(m, 3);
+      if (m[1] !== undefined && Number(first) <= 23 && second.length === 2 && Number(second) <= 59) {
+        return null;
+      }
+      return once(upcoming(today, Number(second), Number(first)));
+    },
+  },
+];
+
+// «С завтра каждые 2 часа» — начало повтора, а не один день
+const START_MATCHERS: Matcher[] = [
+  { re: re('\\sс\\s+(?:сегодня|сегодняшнего\\s+дня)(?=\\s)'), resolve: (_m, today) => once(today) },
+  { re: re('\\sс\\s+(?:завтра|завтрашнего\\s+дня)(?=\\s)'), resolve: (_m, today) => once(addDays(today, 1)) },
+  { re: re('\\sс\\s+послезавтра(?=\\s)'), resolve: (_m, today) => once(addDays(today, 2)) },
+  {
+    // Как «в субботу»: «с субботы», написанное в субботу, — со следующей
+    re: re('\\s(?:с|со)\\s+(понедельника|вторника|среды|четверга|пятницы|субботы|воскресенья)(?=\\s)'),
+    resolve: (m, today) =>
+      once(nextOccurrence({ kind: 'weekly', weekdays: [weekdayNumber(group(m, 1))] }, today, false)),
+  },
+];
+
+// Один день у «каждые N часов»: «на выходных» и «на следующей неделе» — не один день, их не берём
+const ONE_DAY_MATCHERS: Matcher[] = [NEXT_WEEKDAY, ...DAY_MATCHERS];
+
+type Hourly = Extract<RepeatPattern, { kind: 'hourly' }>;
+
+/** Только в этот день. Сегодня поздно вечером, когда разы с 9 до 21 прошли, — до 23:00. */
+function oneDayHourly(p: Hourly, date: string, today: string, now: string): Hourly {
+  const isDefault = p.from === DEFAULT_WINDOW.from && p.to === DEFAULT_WINDOW.to;
+  const last = hourlySlots(p).at(-1);
+  const late = date === today && isDefault && last !== undefined && last <= now;
+  return { ...p, ...(late ? { to: LATE_WINDOW_TO } : {}), oneDay: true };
+}
+
 const MATCHERS: Matcher[] = [
   {
-    // Первым: иначе «раз в 2 часа» разобралось бы как время «в 2 часа» = 14:00
-    re: re(`\\s(?:${HOURS_WINDOW}\\s+)?${EVERY_STEP}(?:\\s+${HOURS_WINDOW})?(?=\\s)`),
+    // Первым: иначе «раз в 2 часа» разобралось бы как время «в 2 часа» = 14:00.
+    // «Напоминать каждый час» — «напоминать» уходит из названия вместе с шагом
+    re: re(`\\s(?:${HOURS_WINDOW}\\s+)?(?:${REMIND_WORD}\\s+)?${EVERY_STEP}(?:\\s+${HOURS_WINDOW})?(?=\\s)`),
     resolve: (m, today) => {
       const minutes = stepMinutes(group(m, 3));
       if (minutes === null) return null;
@@ -246,11 +332,8 @@ const MATCHERS: Matcher[] = [
     re: re('\\s(?:каждый\\s+месяц|раз\\s+в\\s+месяц|ежемесячно)(?=\\s)'),
     resolve: (_m, today) => repeating(patternFor('monthly', today), today),
   },
-  {
-    // До «в WD»: «в следующий вторник» — вторник следующей недели (неделя с понедельника)
-    re: re(`\\s(?:в|во)\\s+следующ\\S*\\s+${WD}(?=\\s)`),
-    resolve: (m, today) => once(addDays(nextWeekStart(today), (weekdayNumber(group(m, 1)) + 6) % 7)),
-  },
+  // До «в WD»: иначе «в следующий вторник» разобралось бы как «вторник»
+  NEXT_WEEKDAY,
   { re: re('\\sна\\s+следующей\\s+неделе(?=\\s)'), resolve: (_m, today) => once(nextWeekStart(today)) },
   {
     // В субботу и воскресенье «на выходных» — уже сегодня
@@ -261,51 +344,7 @@ const MATCHERS: Matcher[] = [
       return once(nextOccurrence({ kind: 'weekly', weekdays: [6] }, today));
     },
   },
-  {
-    // «в субботу», написанное в субботу, — следующая суббота: для сегодня есть слово «сегодня»
-    re: re(`\\s(?:в|во)\\s+${WD}(?=\\s)`),
-    resolve: (m, today) =>
-      once(nextOccurrence({ kind: 'weekly', weekdays: [weekdayNumber(group(m, 1))] }, today, false)),
-  },
-  { re: re('\\sпослезавтра(?=\\s)'), resolve: (_m, today) => once(addDays(today, 2)) },
-  { re: re('\\sзавтра(?=\\s)'), resolve: (_m, today) => once(addDays(today, 1)) },
-  { re: re('\\sсегодня(?=\\s)'), resolve: (_m, today) => once(today) },
-  {
-    re: re('\\sчерез\\s+(?:(\\d+)\\s+)?(день|дня|дней|неделю|недели|недель|месяц|месяца|месяцев)(?=\\s)'),
-    resolve: (m, today) => {
-      const n = m[1] === undefined ? 1 : Number(m[1]);
-      const unit = group(m, 2).toLowerCase();
-      if (unit.startsWith('месяц')) return once(addMonths(today, n));
-      return once(addDays(today, unit.startsWith('недел') ? n * 7 : n));
-    },
-  },
-  {
-    re: re(`\\s(\\d{1,2})\\s+${MONTH}\\s+(\\d{4})(?:\\s+(?:года|г))?(?=\\s)`),
-    resolve: (m, today) =>
-      once(exactDate(today, Number(group(m, 3)), monthNumber(group(m, 2)), Number(group(m, 1)))),
-  },
-  {
-    // Не перед годом: прошлая дата с годом не должна разобраться как дата без года
-    re: re(`\\s(\\d{1,2})\\s+${MONTH}(?!\\s+\\d{4}(?=\\s))(?=\\s)`),
-    resolve: (m, today) => once(upcoming(today, monthNumber(group(m, 2)), Number(group(m, 1)))),
-  },
-  {
-    re: re('\\s(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})(?=\\s)'),
-    resolve: (m, today) =>
-      once(exactDate(today, Number(group(m, 3)), Number(group(m, 2)), Number(group(m, 1)))),
-  },
-  {
-    // «в 10.12» — время, если такое время бывает; «в 27.08» — дата
-    re: re('\\s(?:(в|к)\\s+)?(\\d{1,2})\\.(\\d{1,2})(?=\\s)'),
-    resolve: (m, today) => {
-      const first = group(m, 2);
-      const second = group(m, 3);
-      if (m[1] !== undefined && Number(first) <= 23 && second.length === 2 && Number(second) <= 59) {
-        return null;
-      }
-      return once(upcoming(today, Number(second), Number(first)));
-    },
-  },
+  ...DAY_MATCHERS,
 ];
 
 function pad(n: number): string {
@@ -510,6 +549,22 @@ export function parseWhen(text: string, today: string, now: string): ParsedWhen 
 
   const day = first(MATCHERS, scan, (matcher, m) => matcher.resolve(m, today));
   if (day !== null) cut(day.m);
+  let dayFound = day?.found ?? null;
+  // У «каждые N часов» ищем и день: «с завтра» — начало повтора, «завтра» — только этот день
+  if (dayFound?.repeat?.kind === 'hourly') {
+    const hourly = dayFound.repeat;
+    const start = first(START_MATCHERS, scan, (matcher, m) => matcher.resolve(m, today));
+    if (start !== null) {
+      cut(start.m);
+      dayFound = { date: start.found.date, repeat: hourly };
+    } else {
+      const single = first(ONE_DAY_MATCHERS, scan, (matcher, m) => matcher.resolve(m, today));
+      if (single !== null) {
+        cut(single.m);
+        dayFound = { date: single.found.date, repeat: oneDayHourly(hourly, single.found.date, today, now) };
+      }
+    }
+  }
 
   const partWord = first(PART_MATCHERS, scan, (matcher, m) => matcher.resolve(m));
   const ctx: TimeContext = {
@@ -538,8 +593,8 @@ export function parseWhen(text: string, today: string, now: string): ParsedWhen 
   const shift = found?.kind === 'exact' ? found.days : null;
   return {
     title: stripIntro(tidy(masked)),
-    date: day?.found.date ?? (shift === null ? null : addDays(today, shift)),
-    repeat: day?.found.repeat ?? null,
+    date: dayFound?.date ?? (shift === null ? null : addDays(today, shift)),
+    repeat: dayFound?.repeat ?? null,
     time,
     hit: true,
   };

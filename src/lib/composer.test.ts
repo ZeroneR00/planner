@@ -208,6 +208,8 @@ describe('addedHint', () => {
 
   it('повтор', () => {
     expect(line({ date: TODAY, repeat: { kind: 'daily' } })).toBe('Каждый день, начиная с сегодня');
+    const tv = { kind: 'hourly', minutes: 60, from: 9, to: 21, oneDay: true } as const;
+    expect(line({ date: '2026-10-18', repeat: tv })).toBe('Каждый час, 9:00–21:00, только завтра');
     const weekly = addedHint({ ...base, date: '2026-10-20', repeat: { kind: 'weekly', weekdays: [2] } }, TODAY);
     expect(weekly.parts).toEqual([{ text: 'Каждый вт, начиная с 20 окт', icon: 'repeat' }]);
   });
@@ -485,5 +487,35 @@ describe('каждые N часов', () => {
     expect(windowLimits({ from: 9, to: 21 })).toEqual({ fromDown: true, fromUp: true, toDown: true, toUp: true });
     expect(windowLimits({ from: 0, to: 23 })).toEqual({ fromDown: false, fromUp: true, toDown: true, toUp: false });
     expect(windowLimits({ from: 9, to: 10 })).toEqual({ fromDown: true, fromUp: false, toDown: false, toUp: true });
+  });
+});
+
+describe('каждые N часов на один день', () => {
+  it('«завтра снять телевизор напоминать каждый час» — завтра, только этот день', () => {
+    const when = resolve(typed('завтра снять телевизор напоминать каждый час'));
+    expect(when).toEqual({
+      title: 'снять телевизор',
+      date: '2026-10-18',
+      repeat: { kind: 'hourly', minutes: 60, from: 9, to: 21, oneDay: true },
+      time: null,
+      fromText: true,
+    });
+    expect(whenHint(when, TODAY).parts.map((p) => p.text)).toEqual([
+      'завтра, вс, 18 октября',
+      'каждый час, 9:00–21:00',
+      'только этот день',
+      'понял из текста',
+    ]);
+  });
+
+  it('шаг из меню ↻ не снимает «только этот день»', () => {
+    const draft = typed('завтра каждый час');
+    expect(resolve(pickHourlyStep(draft, TODAY, NOW, 120)).repeat).toEqual({
+      kind: 'hourly',
+      minutes: 120,
+      from: 9,
+      to: 21,
+      oneDay: true,
+    });
   });
 });

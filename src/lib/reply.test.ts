@@ -80,4 +80,13 @@ describe('каждые N часов', () => {
       /\. Каждые 2 часа\.$/,
     );
   });
+
+  it('на один день — день и шаг', () => {
+    const once = (minutes: number) => ({ kind: 'hourly', minutes, from: 9, to: 21, oneDay: true }) as const;
+    expect(spokenWhen(when('2026-11-11', null, once(60)), TODAY)).toBe('Завтра каждый час');
+    expect(spokenWhen(when(TODAY, null, once(120)), TODAY)).toBe('Сегодня каждые 2 часа');
+    expect(spokenWhen(when('2026-11-13', null, once(60)), TODAY)).toBe('В пятницу каждый час');
+    expect(spokenWhen(when('2026-12-27', null, once(60)), TODAY)).toBe('27 декабря каждый час');
+    expect(addedReply(when('2026-11-11', null, once(60)), TODAY, 0, false)).toBe('Принял. Завтра каждый час.');
+  });
 });

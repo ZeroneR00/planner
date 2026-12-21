@@ -55,6 +55,8 @@ export function reminderActionChanges(
     const slot = `${ref.date}T${ref.time}`;
     if (action !== 'done' || rule?.kind !== 'hourly' || !rule.active) return null;
     if (rule.doneSlot !== undefined && slot <= rule.doneSlot) return null;
+    // На один день — разовое дело: «Сделано» закрывает его целиком
+    if (rule.oneDay === true) return { removeRules: [rule.id] };
     const done: Rule = { ...rule, doneSlot: slot };
     return { putRules: [done] };
   }

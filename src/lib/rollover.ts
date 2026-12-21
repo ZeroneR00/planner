@@ -15,12 +15,15 @@ export type RolloverDiff = {
   created: Task[];
   updated: Task[];
   removed: string[];
+  /** «Каждые N часов» на один день, который прошёл. */
+  removedRules: string[];
 };
 
 type DatedTask = Task & { date: string };
 
 /**
- * Смена дня: несделанное из прошлых дней — в Карман, повторы — экземпляры на сегодня.
+ * Смена дня: несделанное из прошлых дней — в Карман, повторы — экземпляры на сегодня,
+ * «каждые N часов» на прошедший день убираются.
  * Идемпотентна: на уже применённом результате возвращает пустой diff.
  */
 export function rollover({ tasks, rules, today, now, makeId }: RolloverInput): RolloverDiff {
@@ -95,5 +98,9 @@ export function rollover({ tasks, rules, today, now, makeId }: RolloverInput): R
     if (placed !== undefined && placed.order !== task.order) updated.push(placed);
   }
 
-  return { created, updated, removed };
+  const removedRules = rules
+    .filter((r) => r.kind === 'hourly' && r.oneDay === true && r.startDate < today)
+    .map((r) => r.id);
+
+  return { created, updated, removed, removedRules };
 }

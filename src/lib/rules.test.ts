@@ -215,5 +215,8 @@ describe('каждые N часов', () => {
     expect(patternFor('hourly', '2026-10-18')).toEqual({ kind: 'hourly', minutes: 120, from: 9, to: 21 });
     expect(samePattern({ kind: 'hourly', minutes: 120, from: 9, to: 21 }, { kind: 'hourly', minutes: 120, from: 9, to: 21 })).toBe(true);
     expect(samePattern({ kind: 'hourly', minutes: 120, from: 9, to: 21 }, { kind: 'hourly', minutes: 120, from: 8, to: 21 })).toBe(false);
+    expect(
+      samePattern({ kind: 'hourly', minutes: 120, from: 9, to: 21 }, { kind: 'hourly', minutes: 120, from: 9, to: 21, oneDay: true }),
+    ).toBe(false);
   });
 });

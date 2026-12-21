@@ -27,19 +27,32 @@ export function spokenRepeat(p: RepeatPattern): string {
   return capitalize(copy.reply.weeklyMany(names.join(', '), last));
 }
 
-/** Куда легла задача: «В стикеры», «На сегодня», «Сегодня в 15:30», «Завтра в 9», «Во вторник», «20 ноября». */
+/** «Завтра», «Во вторник», «20 ноября»; сегодня — null: у него свои слова. */
+function spokenDate(date: string, today: string): string | null {
+  const days = diffDays(today, date);
+  if (days === 0) return null;
+  if (days === 1) return copy.reply.tomorrow;
+  if (days === 2) return copy.reply.dayAfter;
+  if (days >= 3 && days <= 6) return at(copy.reply.weekday, weekdayOf(date));
+  const { month, day } = dateParts(date);
+  return formatDayMonth(month, day);
+}
+
+/**
+ * Куда легла задача: «В стикеры», «На сегодня», «Сегодня в 15:30», «Завтра в 9», «Во вторник», «20 ноября»;
+ * «каждые N часов» на один день — «Завтра каждый час».
+ */
 export function spokenWhen(when: When, today: string): string {
   if (when.date === null) return copy.reply.pocket;
+  const day = spokenDate(when.date, today);
+  if (when.repeat?.kind === 'hourly' && when.repeat.oneDay === true) {
+    return `${day ?? copy.reply.todayOnly} ${stepLabel(when.repeat.minutes)}`;
+  }
   const time = when.time === null ? null : spokenTime(when.time);
-  const withTime = (day: string) => (time === null ? day : `${day} ${copy.reply.at(time)}`);
+  const withTime = (words: string) => (time === null ? words : `${words} ${copy.reply.at(time)}`);
   if (when.repeat !== null) return withTime(spokenRepeat(when.repeat));
-  const days = diffDays(today, when.date);
-  if (days === 0) return time === null ? copy.reply.today : copy.reply.todayAt(time);
-  if (days === 1) return withTime(copy.reply.tomorrow);
-  if (days === 2) return withTime(copy.reply.dayAfter);
-  if (days >= 3 && days <= 6) return withTime(at(copy.reply.weekday, weekdayOf(when.date)));
-  const { month, day } = dateParts(when.date);
-  return withTime(formatDayMonth(month, day));
+  if (day === null) return time === null ? copy.reply.today : copy.reply.todayAt(time);
+  return withTime(day);
 }
 
 /** «Принял. Завтра в 9.» pick — номер ответа по счёту: начала идут по кругу и подряд не повторяются. */

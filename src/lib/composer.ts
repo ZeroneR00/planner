@@ -4,6 +4,7 @@ import {
   at,
   capitalize,
   diffDays,
+  formatDayBrief,
   formatDayChip,
   formatDayLong,
   formatDayMonth,
@@ -11,7 +12,15 @@ import {
   formatTime,
 } from '@/lib/dates';
 import { parseWhen } from '@/lib/parse-when';
-import { nextOccurrence, occursOn, patternFor, repeatLabel, samePattern, stepLabel } from '@/lib/rules';
+import {
+  isOneDay,
+  nextOccurrence,
+  occursOn,
+  patternFor,
+  repeatLabel,
+  samePattern,
+  stepLabel,
+} from '@/lib/rules';
 import type { RepeatKind, RepeatPattern } from '@/lib/types';
 
 // Поле записи: что написано, что выбрано вручную и как приложение это поняло.
@@ -187,6 +196,7 @@ export function whenHint(when: When, today: string): Hint {
   const parts: HintPart[] = [{ text: formatDayLong(when.date, today), icon: 'arrowRight' }];
   if (when.time !== null) parts.push({ text: formatTime(when.time) });
   if (when.repeat !== null) parts.push({ text: repeatLabel(when.repeat), icon: 'repeat' });
+  if (isOneDay(when.repeat)) parts.push({ text: copy.composer.oneDay });
   if (when.fromText) parts.push({ text: copy.composer.fromText });
   return { accent: true, parts };
 }
@@ -201,6 +211,12 @@ export function addedHint(when: When, today: string, remindersOff = false): Hint
 }
 
 function addedPart(date: string, repeat: RepeatPattern | null, today: string): HintPart {
+  if (repeat !== null && isOneDay(repeat)) {
+    return {
+      text: copy.composer.addedOneDay(capitalize(repeatLabel(repeat)), formatDayBrief(date, today)),
+      icon: 'repeat',
+    };
+  }
   if (repeat !== null) {
     const from = date === today ? copy.dates.today : formatDayShort(date);
     return { text: copy.composer.addedRepeat(capitalize(repeatLabel(repeat)), from), icon: 'repeat' };

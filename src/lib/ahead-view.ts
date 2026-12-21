@@ -8,6 +8,16 @@ export type AheadDay = { date: string; label: string; tasks: Task[] }; // label:
 export type AheadRule = { rule: Rule; label: string }; // label: «каждый вт · следующий — вт, 27 октября»
 export type AheadView = { days: AheadDay[]; rules: AheadRule[] };
 
+function ruleLabel(rule: Rule, today: string, tomorrow: string): string {
+  const label = repeatLabel(rule);
+  if (rule.kind === 'hourly') {
+    if (rule.oneDay === true) return copy.ahead.oneDay(label, formatDayBrief(rule.startDate, today));
+    // «Следующий — …» не нужен: он сегодня же
+    return label;
+  }
+  return copy.ahead.next(label, formatDayBrief(nextRuleDate(rule, tomorrow), today));
+}
+
 /** Что показать на экране «Впереди»: задачи по дням и повторы. Повторы в днях не показываем. */
 export function aheadView(data: PlannerData): AheadView {
   const { today } = data;
@@ -27,13 +37,6 @@ export function aheadView(data: PlannerData): AheadView {
     days,
     rules: data.rules
       .filter((r) => r.active)
-      .map((rule) => ({
-        rule,
-        // У «каждые N часов» «следующий — …» не нужен: он сегодня же
-        label:
-          rule.kind === 'hourly'
-            ? repeatLabel(rule)
-            : copy.ahead.next(repeatLabel(rule), formatDayBrief(nextRuleDate(rule, tomorrow), today)),
-      })),
+      .map((rule) => ({ rule, label: ruleLabel(rule, today, tomorrow) })),
   };
 }

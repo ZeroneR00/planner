@@ -58,13 +58,9 @@ function full(tasks: Task[], rules: Rule[] = [], now = NOW): Reminder[] {
   return planReminders({ tasks, rules }, now);
 }
 
-const NAG = /:n\d+$/;
-
-/** Только основные, без повторов-«донималок» и категории. */
+/** Без категории. */
 function plan(tasks: Task[], rules: Rule[] = []): Omit<Reminder, 'category'>[] {
-  return full(tasks, rules)
-    .filter((r) => !NAG.test(r.id))
-    .map(({ category: _category, ...main }) => main);
+  return full(tasks, rules).map(({ category: _category, ...main }) => main);
 }
 
 describe('planReminders: задачи', () => {
@@ -97,93 +93,47 @@ describe('planReminders: задачи', () => {
   });
 });
 
-describe('planReminders: донимает каждые 10 минут', () => {
-  it('задача в 15:00 — основное и 6 повторов до 16:00', () => {
-    const planned = full([task({ id: 'a', time: '15:00' })]);
-    expect(planned.map((r) => r.time)).toEqual(['15:00', '15:10', '15:20', '15:30', '15:40', '15:50', '16:00']);
-    expect(planned.map((r) => r.id).slice(0, 2)).toEqual(['t:a:2026-10-18T15:00', 't:a:2026-10-18T15:00:n1']);
-    expect(planned.every((r) => r.category === REMINDER_CATEGORY)).toBe(true);
-  });
-
-  it('основное прошло — остаются только будущие повторы', () => {
-    const planned = full([task({ id: 'a', time: '15:00' })], [], { date: TODAY, time: '15:25' });
-    expect(planned.map((r) => r.time)).toEqual(['15:30', '15:40', '15:50', '16:00']);
+describe('planReminders: один раз, без повторов каждые 10 минут', () => {
+  it('задача в 15:00 — одно уведомление с кнопками задачи', () => {
+    expect(full([task({ id: 'a', time: '15:00' })])).toEqual([
+      { id: 't:a:2026-10-18T15:00', title: 'a', date: TODAY, time: '15:00', category: REMINDER_CATEGORY },
+    ]);
   });
 
   it('сделанная — ничего', () => {
     expect(full([task({ id: 'a', time: '15:00', done: true })])).toEqual([]);
   });
-
-  it('повторы за полночь — следующий день', () => {
-    const planned = full([task({ id: 'a', time: '23:40' })]);
-    expect(planned.map((r) => `${r.date} ${r.time}`).slice(-2)).toEqual(['2026-10-19 00:30', '2026-10-19 00:40']);
-  });
 });
 
 describe('planReminders: каждые N часов', () => {
   const at8 = { date: TODAY, time: '08:00' };
-  const nagSlots = (planned: Reminder[]) =>
-    new Set(planned.filter((r) => NAG.test(r.id)).map((r) => r.id.replace(NAG, '')));
 
-  it('разы на 3 дня, у всех кнопка «Сделано»', () => {
+  it('разы на 3 дня, у всех кнопка «Сделано», без повторов между ними', () => {
     const planned = full([], [hourlyRule({ id: 'w', title: 'вода' })], at8);
-    const mains = planned.filter((r) => !NAG.test(r.id));
-    expect(mains).toHaveLength(21); // 7 раз × 3 дня
-    expect(mains[0]).toEqual({
+    expect(planned).toHaveLength(21); // 7 раз × 3 дня
+    expect(planned[0]).toEqual({
       id: 'h:w:2026-10-18T09:00',
       title: 'вода',
       date: TODAY,
       time: '09:00',
       category: HOURLY_CATEGORY,
     });
-    expect(mains.at(-1)?.id).toBe('h:w:2026-10-20T21:00');
+    expect(planned.at(-1)?.id).toBe('h:w:2026-10-20T21:00');
     expect(planned.every((r) => r.category === HOURLY_CATEGORY)).toBe(true);
-  });
-
-  it('повторы до следующего раза, не больше 6, и только у 3 ближайших', () => {
-    const planned = full([], [hourlyRule({ id: 'w' })], at8);
-    expect(planned.filter((r) => r.id.startsWith('h:w:2026-10-18T09:00:n')).map((r) => r.time)).toEqual([
-      '09:10', '09:20', '09:30', '09:40', '09:50', '10:00',
-    ]);
-    expect(nagSlots(planned)).toEqual(
-      new Set(['h:w:2026-10-18T09:00', 'h:w:2026-10-18T11:00', 'h:w:2026-10-18T13:00']),
-    );
-  });
-
-  it('каждый час — повторы до следующего раза, у последнего за день — 6', () => {
-    const planned = full([], [hourlyRule({ id: 'w', minutes: 60, from: 20, to: 22 })], { date: TODAY, time: '21:55' });
-    const times = (slot: string) =>
-      planned.filter((r) => r.id.startsWith(`h:w:${slot}:n`)).map((r) => `${r.date} ${r.time}`);
-    expect(times('2026-10-18T21:00')).toEqual([]); // прошли
-    expect(times('2026-10-18T22:00')).toEqual([
-      '2026-10-18 22:10', '2026-10-18 22:20', '2026-10-18 22:30',
-      '2026-10-18 22:40', '2026-10-18 22:50', '2026-10-18 23:00',
-    ]);
-    expect(times('2026-10-19T20:00')).toEqual([
-      '2026-10-19 20:10', '2026-10-19 20:20', '2026-10-19 20:30', '2026-10-19 20:40', '2026-10-19 20:50',
+    expect(planned.filter((r) => r.date === TODAY).map((r) => r.time)).toEqual([
+      '09:00', '11:00', '13:00', '15:00', '17:00', '19:00', '21:00',
     ]);
   });
 
-  it('повторы прошедшего раза ещё идут — он среди 3 ближайших', () => {
+  it('прошедшие разы не ставятся', () => {
     const planned = full([], [hourlyRule({ id: 'w' })], { date: TODAY, time: '09:25' });
-    expect(planned[0]?.id).toBe('h:w:2026-10-18T09:00:n3');
-    expect(nagSlots(planned)).toEqual(
-      new Set(['h:w:2026-10-18T09:00', 'h:w:2026-10-18T11:00', 'h:w:2026-10-18T13:00']),
-    );
-  });
-
-  it('«Сделано» на раз — ни его, ни его повторов', () => {
-    const planned = full([], [hourlyRule({ id: 'w', doneSlot: '2026-10-18T09:00' })], { date: TODAY, time: '09:25' });
-    expect(planned.some((r) => r.id.startsWith('h:w:2026-10-18T09:00'))).toBe(false);
     expect(planned[0]?.id).toBe('h:w:2026-10-18T11:00');
   });
 
-  it('шаг 15 минут — повторов нет, шаг 30 — повторы +10 и +20', () => {
-    const q = full([], [hourlyRule({ id: 'w', minutes: 15, from: 9, to: 10 })], at8);
-    expect(q.some((r) => NAG.test(r.id))).toBe(false);
-    expect(q.filter((r) => r.date === TODAY).map((r) => r.time)).toEqual(['09:00', '09:15', '09:30', '09:45', '10:00']);
-    const h = full([], [hourlyRule({ id: 'w', minutes: 30, from: 9, to: 10 })], at8);
-    expect(h.filter((r) => r.id.startsWith('h:w:2026-10-18T09:00:n')).map((r) => r.time)).toEqual(['09:10', '09:20']);
+  it('«Сделано» на раз — его нет', () => {
+    const planned = full([], [hourlyRule({ id: 'w', doneSlot: '2026-10-18T09:00' })], at8);
+    expect(planned.some((r) => r.id.startsWith('h:w:2026-10-18T09:00'))).toBe(false);
+    expect(planned[0]?.id).toBe('h:w:2026-10-18T11:00');
   });
 
   it('на одно правило — не больше 100', () => {
@@ -195,6 +145,18 @@ describe('planReminders: каждые N часов', () => {
   it('startDate в будущем — с него, выключенное — ничего', () => {
     expect(full([], [hourlyRule({ id: 'w', startDate: '2026-10-20' })], at8)[0]?.date).toBe('2026-10-20');
     expect(full([], [hourlyRule({ id: 'w', active: false })], at8)).toEqual([]);
+  });
+
+  it('на один день — только в свой день', () => {
+    const tomorrow = full([], [hourlyRule({ id: 'w', startDate: '2026-10-19', oneDay: true })], at8);
+    expect(new Set(tomorrow.map((r) => r.date))).toEqual(new Set(['2026-10-19']));
+    expect(tomorrow).toHaveLength(7);
+    const today = full([], [hourlyRule({ id: 'w', startDate: TODAY, oneDay: true })], at8);
+    expect(new Set(today.map((r) => r.date))).toEqual(new Set([TODAY]));
+  });
+
+  it('на один день, который прошёл, — ничего', () => {
+    expect(full([], [hourlyRule({ id: 'w', startDate: '2026-10-17', oneDay: true })], at8)).toEqual([]);
   });
 });
 
@@ -243,12 +205,12 @@ describe('planReminders: повторы', () => {
   });
 
   it('ближайшие первыми и не больше MAX_REMINDERS', () => {
-    const rules = Array.from({ length: 10 }, (_, i) => rule({ id: `r${i}`, time: `1${i}:30` }));
+    // 15 правил × 14 дней = 210
+    const rules = Array.from({ length: 15 }, (_, i) => rule({ id: `r${i}`, time: `${10 + (i % 10)}:${30 + i}` }));
     const planned = full([task({ id: 'soon', time: '10:05' })], rules);
     expect(planned).toHaveLength(MAX_REMINDERS);
     expect(planned[0]?.id).toBe('t:soon:2026-10-18T10:05');
-    expect(planned[1]?.id).toBe('t:soon:2026-10-18T10:05:n1');
-    expect(planned[1]?.time).toBe('10:15');
+    expect(planned[1]?.time).toBe('10:30');
     const keys = planned.map((r) => `${r.date}T${r.time}`);
     expect(keys).toEqual([...keys].sort());
   });
@@ -302,7 +264,7 @@ describe('parseReminderId', () => {
     expect(parseReminderId('r:r1:2026-10-19T09:30')).toEqual({ kind: 'r', id: 'r1', date: '2026-10-19', time: '09:30' });
   });
 
-  it('повтор-«донималка» и «каждые N часов» — время основное', () => {
+  it('старый повтор-«донималка» и «каждые N часов» — время основное', () => {
     expect(parseReminderId('t:a:2026-10-18T15:00:n3')).toEqual({ kind: 't', id: 'a', date: TODAY, time: '15:00' });
     expect(parseReminderId('h:w:2026-10-18T11:00:n1')).toEqual({ kind: 'h', id: 'w', date: TODAY, time: '11:00' });
     expect(parseReminderId('h:w:2026-10-18T09:15')).toEqual({ kind: 'h', id: 'w', date: TODAY, time: '09:15' });
@@ -346,7 +308,7 @@ describe('staleShown: что убрать из шторки', () => {
     ]);
   });
 
-  it('повтор-«донималка» задачи — как основное', () => {
+  it('старый повтор-«донималка» задачи — как основное: сделана — убрать', () => {
     expect(stale(['t:a:2026-10-18T15:00:n2'], [task({ id: 'a', time: '15:00' })])).toEqual([]);
     expect(stale(['t:a:2026-10-18T15:00:n2'], [task({ id: 'a', time: '15:00', done: true })])).toHaveLength(1);
   });

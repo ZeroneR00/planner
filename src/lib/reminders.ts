@@ -1,13 +1,11 @@
-import { addDays, shiftMoment } from '@/lib/dates';
+import { addDays } from '@/lib/dates';
 import { shownTitle } from '@/lib/photo';
 import { hourlySlots, ruleOccursOn } from '@/lib/rules';
 import { compareStrings, isAhead } from '@/lib/today-view';
 import type { PlannerData, Rule, Task } from '@/lib/types';
 
 // Напоминания — одноразовые уведомления на конкретные дата и время. Время и дата входят в id,
-// поэтому смена времени — это отмена старого и постановка нового.
-// Каждое напоминание «донимает»: повторяется каждые NAG_MINUTES, пока не нажмут «Сделано» или не отложат.
-// Повтор — отдельное уведомление с суффиксом :n<k>; в разобранном id время — основное, не повтора.
+// поэтому смена времени — это отмена старого и постановка нового. Напоминание приходит один раз.
 
 /** category — набор кнопок уведомления. */
 export type Reminder = { id: string; title: string; date: string; time: string; category: string };
@@ -21,15 +19,9 @@ export const HOURLY_CATEGORY = 'hourly';
 
 /** Повторы по дням планируем на 14 дней вперёд, начиная с сегодня; дальше дотянет следующее открытие. */
 export const REMINDER_HORIZON_DAYS = 14;
-/** Донимает каждые 10 минут; задача — до часа (6 раз), потом молчит. */
-export const NAG_MINUTES = 10;
-export const NAG_COUNT = 6;
-/** «Каждые N часов» — на 3 дня; повторы только у 3 ближайших разов: будильников у приложения не бесконечно. */
+/** «Каждые N часов» — на 3 дня: будильников у приложения не бесконечно. */
 export const HOURLY_HORIZON_DAYS = 3;
-export const HOURLY_NAG_SLOTS = 3;
-/** Чаще раза в полчаса не донимает: следующий раз и так скоро. */
-export const HOURLY_NAG_MIN_STEP = 30;
-/** На одно правило — не больше 100 вместе с повторами: иначе «каждые 15 минут» вытеснит остальные задачи. */
+/** На одно правило — не больше 100: иначе «каждые 15 минут» вытеснит остальные задачи. */
 export const HOURLY_MAX_PER_RULE = 100;
 /** Ближайшие; Android держит до 500 будильников на приложение. */
 export const MAX_REMINDERS = 200;
@@ -38,22 +30,7 @@ function momentKey(date: string, time: string): string {
   return `${date}T${time}`;
 }
 
-function nagId(id: string, k: number): string {
-  return `${id}:n${k}`;
-}
-
 type Moment = { date: string; time: string };
-
-/** Повторы основного: каждые NAG_MINUTES, пока момент раньше until (если задан), не больше NAG_COUNT. */
-function nagMoments(date: string, time: string, until: string | null): Moment[] {
-  const moments: Moment[] = [];
-  for (let k = 1; k <= NAG_COUNT; k++) {
-    const moment = shiftMoment(date, time, k * NAG_MINUTES);
-    if (until !== null && momentKey(moment.date, moment.time) >= until) break;
-    moments.push(moment);
-  }
-  return moments;
-}
 
 type HourlyRule = Extract<Rule, { kind: 'hourly' }>;
 
@@ -69,18 +46,14 @@ function nextSlot(rule: HourlyRule, date: string, time: string): string {
 export function planReminders(data: Pick<PlannerData, 'tasks' | 'rules'>, now: Moment): Reminder[] {
   const from = momentKey(now.date, now.time);
   const planned: Reminder[] = [];
-  // Каждое — отдельно: повторы уже прошедшего основного остаются
   const add = (id: string, title: string, moment: Moment, category: string) => {
     if (momentKey(moment.date, moment.time) > from) planned.push({ id, title, ...moment, category });
-  };
-  const nagged = (id: string, title: string, date: string, time: string) => {
-    add(id, title, { date, time }, REMINDER_CATEGORY);
-    nagMoments(date, time, null).forEach((m, i) => add(nagId(id, i + 1), title, m, REMINDER_CATEGORY));
   };
 
   for (const task of data.tasks) {
     if (task.done || task.date === null || task.time === undefined) continue;
-    nagged(`t:${task.id}:${momentKey(task.date, task.time)}`, shownTitle(task), task.date, task.time);
+    const moment = { date: task.date, time: task.time };
+    add(`t:${task.id}:${momentKey(task.date, task.time)}`, shownTitle(task), moment, REMINDER_CATEGORY);
   }
 
   for (const rule of data.rules) {
@@ -95,7 +68,7 @@ export function planReminders(data: Pick<PlannerData, 'tasks' | 'rules'>, now: M
       if (!ruleOccursOn(rule, date)) continue;
       // Экземпляр в этот день есть — сделанный или нет, его покрывают задачи
       if (data.tasks.some((t) => t.ruleId === rule.id && t.date === date)) continue;
-      nagged(`r:${rule.id}:${momentKey(date, rule.time)}`, shownTitle(rule), date, rule.time);
+      add(`r:${rule.id}:${momentKey(date, rule.time)}`, shownTitle(rule), { date, time: rule.time }, REMINDER_CATEGORY);
     }
   }
 
@@ -112,33 +85,20 @@ function planHourly(
 ): void {
   const from = momentKey(now.date, now.time);
   const title = shownTitle(rule);
-  let naggedSlots = 0;
   let count = 0;
-  // Считаем только будущие: прошедшие add и так не ставит
-  const addCounted = (id: string, moment: Moment) => {
-    if (count >= HOURLY_MAX_PER_RULE || momentKey(moment.date, moment.time) <= from) return;
-    count++;
-    add(id, title, moment, HOURLY_CATEGORY);
-  };
   for (let i = 0; i < HOURLY_HORIZON_DAYS; i++) {
     const date = addDays(now.date, i);
     if (date < rule.startDate) continue;
+    // На один день — только в свой
+    if (rule.oneDay === true && date !== rule.startDate) break;
     for (const slot of hourlySlots(rule)) {
       const key = momentKey(date, slot);
+      // Считаем только будущие: прошедшие add и так не ставит
+      if (count >= HOURLY_MAX_PER_RULE || key <= from) continue;
       // На этот раз уже нажали «Сделано»
       if (rule.doneSlot !== undefined && key <= rule.doneSlot) continue;
-      const id = `h:${rule.id}:${key}`;
-      addCounted(id, { date, time: slot });
-      if (rule.minutes < HOURLY_NAG_MIN_STEP) continue;
-      // Донимает до следующего раза; у последнего за день — как задача, не больше NAG_COUNT
-      const next = nextSlot(rule, date, slot);
-      const until = next.slice(0, 10) === date ? next : null;
-      const nags = nagMoments(date, slot, until);
-      const last = nags.at(-1);
-      if (last === undefined || momentKey(last.date, last.time) <= from) continue;
-      if (naggedSlots >= HOURLY_NAG_SLOTS) continue;
-      naggedSlots++;
-      nags.forEach((m, k) => addCounted(nagId(id, k + 1), m));
+      count++;
+      add(`h:${rule.id}:${key}`, title, { date, time: slot }, HOURLY_CATEGORY);
     }
   }
 }
@@ -166,7 +126,8 @@ export function diffReminders(
 export type RevealTarget = { screen: 'today' | 'ahead'; id: string };
 
 // Во времени есть «:», поэтому не split(':'): t:<id задачи>:2026-10-18T15:00, r:<id правила>:…,
-// h:<id правила «каждые N часов»>:…; у повтора в конце :n<k>
+// h:<id правила «каждые N часов»>:…. Хвост :n<k> был у повторов «донимания» (убрано 2026-12-21):
+// разбираем его, чтобы такие уведомления, оставшиеся в телефоне, отменились и ушли из шторки
 const REMINDER_ID = /^([trh]):([^:]+):(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::n\d+)?$/;
 
 /** Разобранный id напоминания: задача (t), правило (r) или «каждые N часов» (h), день и основное время. */

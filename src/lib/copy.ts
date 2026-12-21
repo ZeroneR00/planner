@@ -34,6 +34,7 @@ export const copy = {
     repeating: 'Повторяется',
     stop: 'Остановить',
     next: (rule: string, day: string) => `${rule} · следующий — ${day}`,
+    oneDay: (rule: string, day: string) => `${rule} · только ${day}`, // «каждые N часов» на один день
   },
   pocket: {
     title: (count: string) => `${POCKET} · ${count}`,
@@ -61,6 +62,8 @@ export const copy = {
     addedToday: 'Добавлено на сегодня',
     scheduled: (day: string) => `Запланировано: ${day}`,
     addedRepeat: (rule: string, from: string) => `${rule}, начиная с ${from}`,
+    addedOneDay: (rule: string, day: string) => `${rule}, только ${day}`,
+    oneDay: 'только этот день', // «каждые N часов» на один день, в строке над полем
     repeat: 'Повторять',
     repeatOn: (label: string) => `Повтор: ${label}`,
     repeatOnce: 'Один раз',
@@ -125,6 +128,7 @@ export const copy = {
     pocket: `В ${POCKET_ACC}`,
     today: 'На сегодня',
     todayAt: (time: string) => `Сегодня в ${time}`,
+    todayOnly: 'Сегодня', // «Сегодня каждый час» — «каждые N часов» на один день
     tomorrow: 'Завтра',
     dayAfter: 'Послезавтра',
     at: (time: string) => `в ${time}`,

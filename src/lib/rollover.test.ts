@@ -40,7 +40,7 @@ function applyDiff(tasks: Task[], diff: RolloverDiff): Task[] {
   ];
 }
 
-const EMPTY: RolloverDiff = { created: [], updated: [], removed: [] };
+const EMPTY: RolloverDiff = { created: [], updated: [], removed: [], removedRules: [] };
 const pocketed = (date: string) => ({ date: null, missedOn: date, updatedAt: NOW });
 
 describe('rollover', () => {
@@ -189,5 +189,15 @@ describe('rollover: каждые N часов', () => {
   it('экземпляров в дне не создаёт', () => {
     const water = { kind: 'hourly', minutes: 120, from: 9, to: 21, id: 'w', title: 'вода', startDate: '2026-10-01', active: true } as Rule;
     expect(run([], [water])).toEqual(EMPTY);
+  });
+
+  it('на один день: прошедший день — убрать, сегодня и завтра — оставить', () => {
+    const once = (id: string, startDate: string) =>
+      ({ kind: 'hourly', minutes: 60, from: 9, to: 21, oneDay: true, id, title: id, startDate, active: true }) as Rule;
+    const water = { kind: 'hourly', minutes: 120, from: 9, to: 21, id: 'w', title: 'вода', startDate: '2026-10-01', active: true } as Rule;
+    const rules = [once('past', '2026-10-17'), once('today', TODAY), once('next', '2026-10-19'), water];
+    expect(run([], rules)).toEqual({ ...EMPTY, removedRules: ['past'] });
+    // Повторный прогон на результате — пусто
+    expect(run([], rules.slice(1))).toEqual(EMPTY);
   });
 });
