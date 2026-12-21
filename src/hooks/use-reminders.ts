@@ -26,22 +26,36 @@ import { copy } from '@/lib/copy';
 import { localDateTime, nowIso, nowTime, today } from '@/lib/dates';
 import { startDay, writeChanges, type Db } from '@/lib/db';
 import { makeId } from '@/lib/id';
-import { isReminderAction, reminderActionChanges, type ReminderAction } from '@/lib/reminder-actions';
-import { HOURLY_CATEGORY, REMINDER_CATEGORY, diffReminders, planReminders, staleShown } from '@/lib/reminders';
+import { isReminderAction, reminderActionChanges, stopOffer, type ReminderAction } from '@/lib/reminder-actions';
+import {
+  HOURLY_CATEGORY,
+  REMINDER_CATEGORY,
+  diffReminders,
+  parseOfferId,
+  planReminders,
+  staleShown,
+} from '@/lib/reminders';
 import type { PlannerData } from '@/lib/types';
 
 // Единственное место с expo- Какие напоминания должны стоять, решает reminders.ts
 
 const CHANNEL_ID = 'reminders';
+/** Тихий канал карточки «Убрать навсегда»: без звука, вибрации и всплывания поверх экрана. */
+const OFFER_CHANNEL_ID = 'offers';
+/** У карточки одна кнопка «Убрать навсегда». */
+const STOP_CATEGORY = 'stop';
 
-// Уведомление показываем и при открытом приложении
+// Уведомление показываем и при открытом приложении; карточку «Убрать навсегда» — тихо
 setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const quiet = parseOfferId(notification.request.identifier) !== null;
+    return {
+      shouldShowBanner: !quiet,
+      shouldShowList: true,
+      shouldPlaySound: !quiet,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 // Синхронизации хука и кнопок уведомления идут по одной в общей очереди: план считается
@@ -75,6 +89,10 @@ async function ensureChannel(): Promise<void> {
   await setNotificationChannelAsync(CHANNEL_ID, {
     name: copy.reminders.channel,
     importance: AndroidImportance.HIGH,
+  });
+  await setNotificationChannelAsync(OFFER_CHANNEL_ID, {
+    name: copy.reminders.offerChannel,
+    importance: AndroidImportance.LOW,
   });
 }
 
@@ -115,6 +133,7 @@ async function ensureCategory(): Promise<void> {
     snooze15: copy.reminders.snoozeShort,
     snooze60: copy.reminders.snoozeLong,
     done: copy.reminders.done,
+    stop: copy.reminders.stop,
   };
   const buttons = (actions: ReminderAction[]) =>
     actions.map((identifier) => ({
@@ -124,14 +143,16 @@ async function ensureCategory(): Promise<void> {
     }));
   await setNotificationCategoryAsync(REMINDER_CATEGORY, buttons(['snooze15', 'snooze60', 'done']));
   await setNotificationCategoryAsync(HOURLY_CATEGORY, buttons(['done']));
+  await setNotificationCategoryAsync(STOP_CATEGORY, buttons(['stop']));
   categoryReady = true;
 }
 
 /**
  * Ставит и отменяет уведомления по задачам и повторам, убирает из шторки устаревшие.
+ * dropOffers — человек открыл приложение: карточки «Убрать навсегда» тоже убрать.
  * true — уведомления выключены.
  */
-async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<boolean> {
+async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>, dropOffers = false): Promise<boolean> {
   const now = { date: today(), time: nowTime() };
   const planned = planReminders(data, now);
   const scheduled = (await getAllScheduledNotificationsAsync()).map((r) => ({
@@ -159,8 +180,21 @@ async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<boolean
   }
   // Сделали, убрали или перенесли — висящее уведомление больше не нужно
   const shown = (await getPresentedNotificationsAsync()).map((n) => n.request.identifier);
-  for (const id of staleShown(shown, data, now)) await dismissNotificationAsync(id);
+  for (const id of staleShown(shown, data, now, dropOffers)) await dismissNotificationAsync(id);
   return !allowed;
+}
+
+/** Тихая карточка «Убрать навсегда» сразу в шторку. Та же карточка за день заменяется, а не копится. */
+async function showStopOffer(data: PlannerData, reminderId: string): Promise<void> {
+  const offer = stopOffer(data, reminderId);
+  if (offer === null) return;
+  await ensureChannel();
+  await ensureCategory();
+  await scheduleNotificationAsync({
+    identifier: offer.id,
+    content: { title: offer.title, body: offer.body, categoryIdentifier: STOP_CATEGORY },
+    trigger: { channelId: OFFER_CHANNEL_ID }, // сразу, в тихий канал
+  });
 }
 
 /**
@@ -175,6 +209,9 @@ export async function runReminderAction(db: Db, reminderId: string, action: Remi
   const next = changes === null ? data : applyChanges(data, changes);
   await enqueue(async () => {
     await sync(next);
+    // В той же очереди, после sync: сделанное напоминание уже ушло из шторки, карточка встаёт вместо него.
+    // Повторное нажатие или двойная доставка (changes === null) вторую карточку не ставят
+    if (action === 'done' && changes !== null) await showStopOffer(next, reminderId);
   });
 }
 
@@ -183,10 +220,15 @@ export function useReminders(data: PlannerData): { off: boolean } {
   const { tasks, rules } = data;
   const [off, setOff] = useState(false);
   const latest = useRef<Pick<PlannerData, 'tasks' | 'rules'>>({ tasks, rules });
+  // Человек открыл Джарвиса (запуск или возврат) — карточки «Убрать навсегда» убираем при ближайшей
+  // синхронизации. Изменения данных, в том числе «Сделано» при живом приложении, их не трогают
+  const dropOnNext = useRef(true);
 
   const resync = useCallback(() => {
+    const dropOffers = dropOnNext.current;
+    dropOnNext.current = false;
     void enqueue(async () => {
-      setOff(await sync(latest.current));
+      setOff(await sync(latest.current, dropOffers));
     });
   }, []);
 
@@ -198,7 +240,9 @@ export function useReminders(data: PlannerData): { off: boolean } {
   // Возврат в приложение дотягивает горизонт повторов и подхватывает разрешение из настроек
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') resync();
+      if (state !== 'active') return;
+      dropOnNext.current = true;
+      resync();
     });
     return () => subscription.remove();
   }, [resync]);

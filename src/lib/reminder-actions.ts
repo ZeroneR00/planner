@@ -1,16 +1,19 @@
 import type { Changes } from '@/lib/changes';
+import { copy } from '@/lib/copy';
 import { shiftMoment } from '@/lib/dates';
-import { isCurrent, parseReminderId, reminderTask } from '@/lib/reminders';
-import { placeInDay, toggleDone, withTime } from '@/lib/task-actions';
+import { shownTitle } from '@/lib/photo';
+import { isCurrent, offerId, parseOfferId, parseReminderId, reminderTask } from '@/lib/reminders';
+import { placeInDay, stopRule, toggleDone, withTime } from '@/lib/task-actions';
 import { MINUTE_STEP } from '@/lib/time-grid';
 import type { PlannerData, Rule, Task } from '@/lib/types';
 
-// Кнопки в уведомлении: «+15 мин», «+1 час», «Сделано». Срабатывают в шторке, приложение не открывают.
+// Кнопки в уведомлении: «+15 мин», «+1 час», «Сделано», на тихой карточке после «Сделано» у повтора —
+// «Убрать навсегда». Срабатывают в шторке, приложение не открывают.
 
-export const REMINDER_ACTIONS = ['snooze15', 'snooze60', 'done'] as const;
+export const REMINDER_ACTIONS = ['snooze15', 'snooze60', 'done', 'stop'] as const;
 export type ReminderAction = (typeof REMINDER_ACTIONS)[number];
 
-const SNOOZE_MINUTES: Record<Exclude<ReminderAction, 'done'>, number> = { snooze15: 15, snooze60: 60 };
+const SNOOZE_MINUTES: Record<Exclude<ReminderAction, 'done' | 'stop'>, number> = { snooze15: 15, snooze60: 60 };
 
 export function isReminderAction(id: string): id is ReminderAction {
   return (REMINDER_ACTIONS as readonly string[]).includes(id);
@@ -47,6 +50,12 @@ export function reminderActionChanges(
   nowTime: string,
   nowIso: string,
 ): Changes | null {
+  if (action === 'stop') {
+    // «Убрать навсегда» — как «Остановить» во «Впереди»; уже убрано или карточка чужая — ничего
+    const offer = parseOfferId(reminderId);
+    const rule = offer === null ? undefined : data.rules.find((r) => r.id === offer.ruleId && r.active);
+    return rule === undefined ? null : stopRule(data, rule, nowIso);
+  }
   const ref = parseReminderId(reminderId);
   if (ref === null) return null;
   if (ref.kind === 'h') {
@@ -64,4 +73,22 @@ export function reminderActionChanges(
   if (!isCurrent(task, ref)) return null;
   if (action === 'done') return toggleDone(task, nowIso);
   return snooze(data, task, SNOOZE_MINUTES[action], nowTime, nowIso);
+}
+
+/** Тихая карточка в шторке: id — offerId, тексты — из copy. */
+export type StopOffer = { id: string; title: string; body: string };
+
+/**
+ * Карточка «Убрать навсегда» после «Сделано». data — уже после «Сделано».
+ * null — дело не повторяется: у обычной задачи и у «каждый час» на один день «Сделано» и так закрывает дело.
+ */
+export function stopOffer(data: PlannerData, reminderId: string): StopOffer | null {
+  const ref = parseReminderId(reminderId);
+  if (ref === null) return null;
+  const ruleId = ref.kind === 't' ? data.tasks.find((t) => t.id === ref.id)?.ruleId : ref.id;
+  const rule = ruleId === undefined ? undefined : data.rules.find((r) => r.id === ruleId);
+  if (rule === undefined || !rule.active) return null;
+  if (rule.kind === 'hourly' && rule.oneDay === true) return null;
+  const title = rule.kind === 'hourly' ? copy.reminders.offerTitleHourly : copy.reminders.offerTitle;
+  return { id: offerId(rule.id, data.today), title: title(shownTitle(rule)), body: copy.reminders.offerBody };
 }

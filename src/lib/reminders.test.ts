@@ -4,6 +4,8 @@ import {
   MAX_REMINDERS,
   REMINDER_CATEGORY,
   diffReminders,
+  offerId,
+  parseOfferId,
   parseReminderId,
   planReminders,
   reminderTarget,
@@ -337,6 +339,39 @@ describe('staleShown: что убрать из шторки', () => {
   it('чужой id — не трогаем', () => {
     expect(stale(['expo-123'], [])).toEqual([]);
   });
+
+  it('карточка «Убрать навсегда»: живёт сегодня при активном правиле', () => {
+    const id = 's:r1:2026-10-18';
+    expect(stale([id], [], [rule({ id: 'r1' })])).toEqual([]);
+    expect(stale([id], [], [hourlyRule({ id: 'r1' })])).toEqual([]);
+  });
+
+  it('карточка уходит: открыли приложение, правило остановлено или удалено, другой день', () => {
+    const id = 's:r1:2026-10-18';
+    expect(staleShown([id], { tasks: [], rules: [rule({ id: 'r1' })] }, NOW, true)).toEqual([id]);
+    expect(stale([id], [], [rule({ id: 'r1', active: false })])).toEqual([id]);
+    expect(stale([id], [], [])).toEqual([id]);
+    expect(stale([id], [], [rule({ id: 'r1' })], { date: '2026-10-19', time: '07:00' })).toEqual([id]);
+  });
+
+  it('открыли приложение — обычные напоминания не трогаем', () => {
+    const tasks = [task({ id: 'a', time: '15:00' })];
+    expect(staleShown(['t:a:2026-10-18T15:00', 'expo-1'], { tasks, rules: [] }, NOW, true)).toEqual([]);
+  });
+});
+
+describe('offerId / parseOfferId', () => {
+  it('туда и обратно', () => {
+    expect(offerId('r1', TODAY)).toBe('s:r1:2026-10-18');
+    expect(parseOfferId('s:r1:2026-10-18')).toEqual({ ruleId: 'r1', date: TODAY });
+  });
+
+  it('напоминания и чужие id — не карточка, и карточка — не напоминание', () => {
+    expect(parseOfferId('t:a:2026-10-18T15:00')).toBeNull();
+    expect(parseOfferId('s:r1')).toBeNull();
+    expect(parseOfferId('expo-123')).toBeNull();
+    expect(parseReminderId('s:r1:2026-10-18')).toBeNull();
+  });
 });
 
 describe('reminderTarget: куда ведёт тап по уведомлению', () => {
@@ -379,6 +414,11 @@ describe('reminderTarget: куда ведёт тап по уведомлению
   it('«каждые N часов» — правило во «Впереди»', () => {
     expect(target('h:w:2026-10-18T11:00:n2', [], [hourlyRule({ id: 'w' })])).toEqual({ screen: 'ahead', id: 'w' });
     expect(target('h:w:2026-10-18T11:00', [], [hourlyRule({ id: 'w', active: false })])).toBeNull();
+  });
+
+  it('карточка «Убрать навсегда» — правило во «Впереди», убранное — некуда', () => {
+    expect(target('s:r1:2026-10-18', [], [rule({ id: 'r1' })])).toEqual({ screen: 'ahead', id: 'r1' });
+    expect(target('s:r1:2026-10-18', [], [rule({ id: 'r1', active: false })])).toBeNull();
   });
 
   it('чужой id — некуда', () => {

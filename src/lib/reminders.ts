@@ -167,13 +167,39 @@ function hourlyStale(ref: ReminderRef, rules: readonly Rule[], now: string): boo
   return nextSlot(rule, ref.date, ref.time) <= now;
 }
 
-/** Какие из показанных в шторке уже не про дело. Чужие id не трогаем. */
+// Тихая карточка «Убрать навсегда» после «Сделано» у повтора: s:<id правила>:2026-10-18 — одна на правило в день
+const OFFER_ID = /^s:([^:]+):(\d{4}-\d{2}-\d{2})$/;
+
+export function offerId(ruleId: string, date: string): string {
+  return `s:${ruleId}:${date}`;
+}
+
+/** null — не карточка «Убрать навсегда». */
+export function parseOfferId(id: string): { ruleId: string; date: string } | null {
+  const [, ruleId, date] = OFFER_ID.exec(id) ?? [];
+  if (ruleId === undefined || date === undefined) return null;
+  return { ruleId, date };
+}
+
+function activeRule(rules: readonly Rule[], ruleId: string): Rule | undefined {
+  return rules.find((r) => r.id === ruleId && r.active);
+}
+
+/**
+ * Какие из показанных в шторке уже не про дело. Чужие id не трогаем.
+ * dropOffers — человек открыл приложение: карточки «Убрать навсегда» больше не нужны.
+ */
 export function staleShown(
   shownIds: readonly string[],
   data: Pick<PlannerData, 'tasks' | 'rules'>,
   now: Moment,
+  dropOffers = false,
 ): string[] {
   return shownIds.filter((shownId) => {
+    const offer = parseOfferId(shownId);
+    if (offer !== null) {
+      return dropOffers || offer.date !== now.date || activeRule(data.rules, offer.ruleId) === undefined;
+    }
     const ref = parseReminderId(shownId);
     if (ref === null) return false;
     if (ref.kind === 'h') return hourlyStale(ref, data.rules, momentKey(now.date, now.time));
@@ -196,6 +222,10 @@ export function reminderTarget(
   reminderId: string,
   data: Pick<PlannerData, 'tasks' | 'rules' | 'today'>,
 ): RevealTarget | null {
+  const offer = parseOfferId(reminderId);
+  if (offer !== null) {
+    return activeRule(data.rules, offer.ruleId) === undefined ? null : { screen: 'ahead', id: offer.ruleId };
+  }
   const ref = parseReminderId(reminderId);
   if (ref === null) return null;
   const task = reminderTask(ref, data.tasks);

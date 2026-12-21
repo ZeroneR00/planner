@@ -1,4 +1,10 @@
-import { isReminderAction, reminderActionChanges, snoozeMoment, type ReminderAction } from '@/lib/reminder-actions';
+import {
+  isReminderAction,
+  reminderActionChanges,
+  snoozeMoment,
+  stopOffer,
+  type ReminderAction,
+} from '@/lib/reminder-actions';
 import type { Rule, Task } from '@/lib/types';
 
 const TODAY = '2026-10-18';
@@ -42,6 +48,7 @@ describe('isReminderAction', () => {
   it('наши кнопки — да, тап по самому уведомлению — нет', () => {
     expect(isReminderAction('snooze15')).toBe(true);
     expect(isReminderAction('done')).toBe(true);
+    expect(isReminderAction('stop')).toBe(true);
     expect(isReminderAction('expo.modules.notifications.actions.DEFAULT')).toBe(false);
   });
 });
@@ -129,9 +136,67 @@ describe('reminderActionChanges: каждые N часов', () => {
     expect(act('h:tv:2026-10-18T11:00', 'done', '11:05', [], [])).toBeNull();
   });
 
+  it('«Убрать навсегда» и «Сделано» на один день — нечего: дела уже нет', () => {
+    const tv: Rule = { ...water, id: 'tv', minutes: 60, oneDay: true, startDate: '2026-10-18' };
+    expect(act('s:tv:2026-10-18', 'stop', '11:05', [], [])).toBeNull();
+    expect(stopOffer({ today: TODAY, tasks: [], rules: [tv] }, 'h:tv:2026-10-18T11:00')).toBeNull();
+  });
+
   it('старый повтор-«донималка» задачи — как основное уведомление', () => {
     const a = task({ id: 'a', time: '15:00' });
     expect(act('t:a:2026-10-18T15:00:n3', 'done', '15:30', [a])).toEqual(act('t:a:2026-10-18T15:00', 'done', '15:30', [a]));
     expect(act('t:a:2026-10-18T15:00:n3', 'done', '15:30', [a])).not.toBeNull();
+  });
+});
+
+describe('stopOffer: тихая карточка «Убрать навсегда» после «Сделано»', () => {
+  const run = rule({ id: 'run', title: 'Бег', time: '07:00' });
+  const water: Rule = { kind: 'hourly', minutes: 120, from: 9, to: 21, id: 'w', title: 'Вода', startDate: '2026-10-01', active: true };
+  const offer = (id: string, tasks: Task[], rules: Rule[]) => stopOffer({ today: TODAY, tasks, rules }, id);
+
+  it('экземпляр повтора по t: и по r: — «на сегодня всё»', () => {
+    const i = task({ id: 'i', ruleId: 'run', time: '07:00', done: true });
+    const expected = { id: 's:run:2026-10-18', title: '✓ Бег — на сегодня всё', body: 'Больше не нужно — уберу из повторов' };
+    expect(offer('t:i:2026-10-18T07:00', [i], [run])).toEqual(expected);
+    expect(offer('r:run:2026-10-18T07:00', [i], [run])).toEqual(expected);
+  });
+
+  it('«каждые N часов» — «до следующего раза»', () => {
+    expect(offer('h:w:2026-10-18T11:00', [], [{ ...water, doneSlot: '2026-10-18T11:00' }])).toEqual({
+      id: 's:w:2026-10-18',
+      title: '✓ Вода — до следующего раза',
+      body: 'Больше не нужно — уберу из повторов',
+    });
+  });
+
+  it('обычная задача, остановленное или удалённое правило, чужой id — карточки нет', () => {
+    expect(offer('t:a:2026-10-18T10:00', [task({ id: 'a', time: '10:00', done: true })], [])).toBeNull();
+    expect(offer('t:i:2026-10-18T07:00', [task({ id: 'i', ruleId: 'run', done: true })], [{ ...run, active: false }])).toBeNull();
+    expect(offer('t:i:2026-10-18T07:00', [task({ id: 'i', ruleId: 'run', done: true })], [])).toBeNull();
+    expect(offer('expo-1', [], [run])).toBeNull();
+  });
+});
+
+describe('reminderActionChanges: «Убрать навсегда»', () => {
+  const run = rule({ id: 'run', time: '07:00' });
+
+  it('правило выключено, сегодняшний экземпляр остаётся обычной задачей', () => {
+    const i = task({ id: 'i', ruleId: 'run', time: '07:00', done: true });
+    const { ruleId, ...plain } = i;
+    expect(act('s:run:2026-10-18', 'stop', '07:05', [i], [run])).toEqual({
+      putRules: [{ ...run, active: false }],
+      putTasks: [{ ...plain, updatedAt: NOW_ISO }],
+    });
+  });
+
+  it('повторное нажатие — ничего', () => {
+    expect(act('s:run:2026-10-18', 'stop', '07:05', [], [{ ...run, active: false }])).toBeNull();
+  });
+
+  it('«Убрать» на обычном уведомлении и «Сделано» / «+15 мин» на карточке — ничего', () => {
+    const i = task({ id: 'i', ruleId: 'run', time: '07:00' });
+    expect(act('t:i:2026-10-18T07:00', 'stop', '07:05', [i], [run])).toBeNull();
+    expect(act('s:run:2026-10-18', 'done', '07:05', [i], [run])).toBeNull();
+    expect(act('s:run:2026-10-18', 'snooze15', '07:05', [i], [run])).toBeNull();
   });
 });
