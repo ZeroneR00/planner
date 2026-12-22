@@ -2,7 +2,6 @@ import {
   isReminderAction,
   reminderActionChanges,
   snoozeMoment,
-  stopOffer,
   type ReminderAction,
 } from '@/lib/reminder-actions';
 import type { Rule, Task } from '@/lib/types';
@@ -106,40 +105,41 @@ describe('reminderActionChanges', () => {
 describe('reminderActionChanges: каждые N часов', () => {
   const water: Rule = { kind: 'hourly', minutes: 120, from: 9, to: 21, id: 'w', title: 'вода', startDate: '2026-10-01', active: true };
 
-  it('«Сделано» — отметка на этот раз, и с повтора тоже', () => {
+  it('«Сделано» — хватит на сегодня: отметка на последний раз дня, и с повтора тоже', () => {
     expect(act('h:w:2026-10-18T11:00', 'done', '11:05', [], [water])).toEqual({
-      putRules: [{ ...water, doneSlot: '2026-10-18T11:00' }],
+      putRules: [{ ...water, doneSlot: '2026-10-18T21:00' }],
     });
     expect(act('h:w:2026-10-18T11:00:n2', 'done', '11:25', [], [water])).toEqual({
-      putRules: [{ ...water, doneSlot: '2026-10-18T11:00' }],
+      putRules: [{ ...water, doneSlot: '2026-10-18T21:00' }],
     });
   });
 
   it('«Сделано» на раз с минутами', () => {
     const quarter = { ...water, minutes: 15 };
     expect(act('h:w:2026-10-18T09:15', 'done', '09:16', [], [quarter])).toEqual({
-      putRules: [{ ...quarter, doneSlot: '2026-10-18T09:15' }],
+      putRules: [{ ...quarter, doneSlot: '2026-10-18T21:00' }],
     });
   });
 
   it('повторное нажатие, отложить и остановленное правило — ничего', () => {
-    const done = { ...water, doneSlot: '2026-10-18T11:00' };
+    const done = { ...water, doneSlot: '2026-10-18T21:00' };
     expect(act('h:w:2026-10-18T11:00', 'done', '11:05', [], [done])).toBeNull();
-    expect(act('h:w:2026-10-18T09:00', 'done', '11:05', [], [done])).toBeNull();
+    expect(act('h:w:2026-10-18T15:00', 'done', '15:05', [], [done])).toBeNull();
     expect(act('h:w:2026-10-18T11:00', 'snooze15', '11:05', [], [water])).toBeNull();
     expect(act('h:w:2026-10-18T11:00', 'done', '11:05', [], [{ ...water, active: false }])).toBeNull();
+  });
+
+  it('вчерашнее «Сделано» сегодня не мешает', () => {
+    const yesterday = { ...water, doneSlot: '2026-10-17T21:00' };
+    expect(act('h:w:2026-10-18T09:00', 'done', '09:05', [], [yesterday])).toEqual({
+      putRules: [{ ...water, doneSlot: '2026-10-18T21:00' }],
+    });
   });
 
   it('на один день: «Сделано» убирает дело целиком', () => {
     const tv: Rule = { ...water, id: 'tv', minutes: 60, oneDay: true, startDate: '2026-10-18' };
     expect(act('h:tv:2026-10-18T11:00', 'done', '11:05', [], [tv])).toEqual({ removeRules: ['tv'] });
     expect(act('h:tv:2026-10-18T11:00', 'done', '11:05', [], [])).toBeNull();
-  });
-
-  it('«Убрать навсегда» и «Сделано» на один день — нечего: дела уже нет', () => {
-    const tv: Rule = { ...water, id: 'tv', minutes: 60, oneDay: true, startDate: '2026-10-18' };
-    expect(act('s:tv:2026-10-18', 'stop', '11:05', [], [])).toBeNull();
-    expect(stopOffer({ today: TODAY, tasks: [], rules: [tv] }, 'h:tv:2026-10-18T11:00')).toBeNull();
   });
 
   it('старый повтор-«донималка» задачи — как основное уведомление', () => {
@@ -149,53 +149,61 @@ describe('reminderActionChanges: каждые N часов', () => {
   });
 });
 
-describe('stopOffer: тихая карточка «Убрать навсегда» после «Сделано»', () => {
-  const run = rule({ id: 'run', title: 'Бег', time: '07:00' });
-  const water: Rule = { kind: 'hourly', minutes: 120, from: 9, to: 21, id: 'w', title: 'Вода', startDate: '2026-10-01', active: true };
-  const offer = (id: string, tasks: Task[], rules: Rule[]) => stopOffer({ today: TODAY, tasks, rules }, id);
+describe('reminderActionChanges: «Убрать» у повтора', () => {
+  const run = rule({ id: 'run', time: '07:00' });
+  const water: Rule = { kind: 'hourly', minutes: 120, from: 9, to: 21, id: 'w', title: 'вода', startDate: '2026-10-01', active: true };
 
-  it('экземпляр повтора по t: и по r: — «на сегодня всё»', () => {
-    const i = task({ id: 'i', ruleId: 'run', time: '07:00', done: true });
-    const expected = { id: 's:run:2026-10-18', title: '✓ Бег — на сегодня всё', body: 'Больше не нужно — уберу из повторов' };
-    expect(offer('t:i:2026-10-18T07:00', [i], [run])).toEqual(expected);
-    expect(offer('r:run:2026-10-18T07:00', [i], [run])).toEqual(expected);
-  });
-
-  it('«каждые N часов» — «до следующего раза»', () => {
-    expect(offer('h:w:2026-10-18T11:00', [], [{ ...water, doneSlot: '2026-10-18T11:00' }])).toEqual({
-      id: 's:w:2026-10-18',
-      title: '✓ Вода — до следующего раза',
-      body: 'Больше не нужно — уберу из повторов',
+  it('по t: — правило выключено, несделанный сегодняшний экземпляр удалён', () => {
+    const i = task({ id: 'i', ruleId: 'run', time: '07:00' });
+    expect(act('t:i:2026-10-18T07:00', 'stop', '07:05', [i], [run])).toEqual({
+      putRules: [{ ...run, active: false }],
+      removeTasks: ['i'],
     });
   });
 
-  it('обычная задача, остановленное или удалённое правило, чужой id — карточки нет', () => {
-    expect(offer('t:a:2026-10-18T10:00', [task({ id: 'a', time: '10:00', done: true })], [])).toBeNull();
-    expect(offer('t:i:2026-10-18T07:00', [task({ id: 'i', ruleId: 'run', done: true })], [{ ...run, active: false }])).toBeNull();
-    expect(offer('t:i:2026-10-18T07:00', [task({ id: 'i', ruleId: 'run', done: true })], [])).toBeNull();
-    expect(offer('expo-1', [], [run])).toBeNull();
+  it('устаревшее время не мешает: «Убрать» — про дело, а не про этот раз', () => {
+    const i = task({ id: 'i', ruleId: 'run', time: '08:30' });
+    expect(act('t:i:2026-10-18T07:00', 'stop', '09:00', [i], [run])).toEqual({
+      putRules: [{ ...run, active: false }],
+      removeTasks: ['i'],
+    });
   });
-});
 
-describe('reminderActionChanges: «Убрать навсегда»', () => {
-  const run = rule({ id: 'run', time: '07:00' });
+  it('по r: — экземпляра нет, выключается только правило', () => {
+    expect(act('r:run:2026-10-18T07:00', 'stop', '07:05', [], [run])).toEqual({ putRules: [{ ...run, active: false }] });
+  });
 
-  it('правило выключено, сегодняшний экземпляр остаётся обычной задачей', () => {
+  it('сделанный сегодняшний экземпляр остаётся в истории без повтора', () => {
     const i = task({ id: 'i', ruleId: 'run', time: '07:00', done: true });
     const { ruleId, ...plain } = i;
-    expect(act('s:run:2026-10-18', 'stop', '07:05', [i], [run])).toEqual({
+    expect(act('r:run:2026-10-18T07:00', 'stop', '07:05', [i], [run])).toEqual({
       putRules: [{ ...run, active: false }],
       putTasks: [{ ...plain, updatedAt: NOW_ISO }],
     });
   });
 
-  it('повторное нажатие — ничего', () => {
-    expect(act('s:run:2026-10-18', 'stop', '07:05', [], [{ ...run, active: false }])).toBeNull();
+  it('по h: — только правило', () => {
+    expect(act('h:w:2026-10-18T11:00', 'stop', '11:05', [], [water])).toEqual({ putRules: [{ ...water, active: false }] });
   });
 
-  it('«Убрать» на обычном уведомлении и «Сделано» / «+15 мин» на карточке — ничего', () => {
+  it('старая карточка s: этапа 22 — тоже убирает', () => {
+    expect(act('s:run:2026-10-18', 'stop', '07:05', [], [run])).toEqual({ putRules: [{ ...run, active: false }] });
+  });
+
+  it('задача без повтора, выключенное или удалённое правило, «на один день», повторное нажатие — ничего', () => {
+    const a = task({ id: 'a', time: '10:00' });
+    expect(act('t:a:2026-10-18T10:00', 'stop', '10:05', [a])).toBeNull();
     const i = task({ id: 'i', ruleId: 'run', time: '07:00' });
-    expect(act('t:i:2026-10-18T07:00', 'stop', '07:05', [i], [run])).toBeNull();
+    expect(act('t:i:2026-10-18T07:00', 'stop', '07:05', [i], [{ ...run, active: false }])).toBeNull();
+    expect(act('t:i:2026-10-18T07:00', 'stop', '07:05', [i], [])).toBeNull();
+    expect(act('r:run:2026-10-18T07:00', 'stop', '07:05', [], [{ ...run, active: false }])).toBeNull();
+    const tv: Rule = { ...water, id: 'tv', minutes: 60, oneDay: true, startDate: '2026-10-18' };
+    expect(act('h:tv:2026-10-18T11:00', 'stop', '11:05', [], [tv])).toBeNull();
+    expect(act('expo-1', 'stop', '11:05', [], [run])).toBeNull();
+  });
+
+  it('«Сделано» и «+15 мин» на старой карточке — ничего', () => {
+    const i = task({ id: 'i', ruleId: 'run', time: '07:00' });
     expect(act('s:run:2026-10-18', 'done', '07:05', [i], [run])).toBeNull();
     expect(act('s:run:2026-10-18', 'snooze15', '07:05', [i], [run])).toBeNull();
   });

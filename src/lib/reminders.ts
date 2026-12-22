@@ -12,10 +12,14 @@ export type Reminder = { id: string; title: string; date: string; time: string; 
 /** У поставленных до кнопок категории нет. */
 export type ScheduledReminder = { id: string; title: string; category: string | null };
 
-/** Набор кнопок «+15 мин · +1 час · Сделано» — у задач и повторов по дням. */
+/** Набор кнопок «+15 мин · +1 час · Сделано» — у задач без повтора. */
 export const REMINDER_CATEGORY = 'reminder';
-/** У «каждые N часов» одна кнопка «Сделано»: отложить нечего, следующий раз и так скоро. */
+/** У повтора по дням «Сделано · +15 мин · Убрать»: «+1 час» ушёл — Android показывает не больше трёх кнопок. */
+export const REPEAT_CATEGORY = 'repeat';
+/** У «каждые N часов» «Сделано · Убрать»: отложить нечего, следующий раз и так скоро. */
 export const HOURLY_CATEGORY = 'hourly';
+/** У «каждый час» на один день только «Сделано»: оно и так закрывает дело целиком. */
+export const HOURLY_ONCE_CATEGORY = 'hourly-once';
 
 /** Повторы по дням планируем на 14 дней вперёд, начиная с сегодня; дальше дотянет следующее открытие. */
 export const REMINDER_HORIZON_DAYS = 14;
@@ -53,7 +57,10 @@ export function planReminders(data: Pick<PlannerData, 'tasks' | 'rules'>, now: M
   for (const task of data.tasks) {
     if (task.done || task.date === null || task.time === undefined) continue;
     const moment = { date: task.date, time: task.time };
-    add(`t:${task.id}:${momentKey(task.date, task.time)}`, shownTitle(task), moment, REMINDER_CATEGORY);
+    // Экземпляр повтора — кнопки повтора, пока правило живо
+    const repeat = task.ruleId !== undefined && data.rules.some((r) => r.id === task.ruleId && r.active);
+    const category = repeat ? REPEAT_CATEGORY : REMINDER_CATEGORY;
+    add(`t:${task.id}:${momentKey(task.date, task.time)}`, shownTitle(task), moment, category);
   }
 
   for (const rule of data.rules) {
@@ -68,7 +75,7 @@ export function planReminders(data: Pick<PlannerData, 'tasks' | 'rules'>, now: M
       if (!ruleOccursOn(rule, date)) continue;
       // Экземпляр в этот день есть — сделанный или нет, его покрывают задачи
       if (data.tasks.some((t) => t.ruleId === rule.id && t.date === date)) continue;
-      add(`r:${rule.id}:${momentKey(date, rule.time)}`, shownTitle(rule), { date, time: rule.time }, REMINDER_CATEGORY);
+      add(`r:${rule.id}:${momentKey(date, rule.time)}`, shownTitle(rule), { date, time: rule.time }, REPEAT_CATEGORY);
     }
   }
 
@@ -85,6 +92,7 @@ function planHourly(
 ): void {
   const from = momentKey(now.date, now.time);
   const title = shownTitle(rule);
+  const category = rule.oneDay === true ? HOURLY_ONCE_CATEGORY : HOURLY_CATEGORY;
   let count = 0;
   for (let i = 0; i < HOURLY_HORIZON_DAYS; i++) {
     const date = addDays(now.date, i);
@@ -98,7 +106,7 @@ function planHourly(
       // На этот раз уже нажали «Сделано»
       if (rule.doneSlot !== undefined && key <= rule.doneSlot) continue;
       count++;
-      add(`h:${rule.id}:${key}`, title, { date, time: slot }, HOURLY_CATEGORY);
+      add(`h:${rule.id}:${key}`, title, { date, time: slot }, category);
     }
   }
 }
@@ -167,39 +175,25 @@ function hourlyStale(ref: ReminderRef, rules: readonly Rule[], now: string): boo
   return nextSlot(rule, ref.date, ref.time) <= now;
 }
 
-// Тихая карточка «Убрать навсегда» после «Сделано» у повтора: s:<id правила>:2026-10-18 — одна на правило в день
+// Тихая карточка «Убрать навсегда» после «Сделано» у повтора (этап 22, убрана на этапе 23):
+// s:<id правила>:2026-10-18. Разбираем, только чтобы оставшиеся в шторке ушли, а их кнопка сработала
 const OFFER_ID = /^s:([^:]+):(\d{4}-\d{2}-\d{2})$/;
 
-export function offerId(ruleId: string, date: string): string {
-  return `s:${ruleId}:${date}`;
-}
-
-/** null — не карточка «Убрать навсегда». */
+/** null — не старая карточка «Убрать навсегда». */
 export function parseOfferId(id: string): { ruleId: string; date: string } | null {
   const [, ruleId, date] = OFFER_ID.exec(id) ?? [];
   if (ruleId === undefined || date === undefined) return null;
   return { ruleId, date };
 }
 
-function activeRule(rules: readonly Rule[], ruleId: string): Rule | undefined {
-  return rules.find((r) => r.id === ruleId && r.active);
-}
-
-/**
- * Какие из показанных в шторке уже не про дело. Чужие id не трогаем.
- * dropOffers — человек открыл приложение: карточки «Убрать навсегда» больше не нужны.
- */
+/** Какие из показанных в шторке уже не про дело. Чужие id не трогаем. */
 export function staleShown(
   shownIds: readonly string[],
   data: Pick<PlannerData, 'tasks' | 'rules'>,
   now: Moment,
-  dropOffers = false,
 ): string[] {
   return shownIds.filter((shownId) => {
-    const offer = parseOfferId(shownId);
-    if (offer !== null) {
-      return dropOffers || offer.date !== now.date || activeRule(data.rules, offer.ruleId) === undefined;
-    }
+    if (parseOfferId(shownId) !== null) return true; // старые карточки больше не нужны
     const ref = parseReminderId(shownId);
     if (ref === null) return false;
     if (ref.kind === 'h') return hourlyStale(ref, data.rules, momentKey(now.date, now.time));
@@ -222,10 +216,6 @@ export function reminderTarget(
   reminderId: string,
   data: Pick<PlannerData, 'tasks' | 'rules' | 'today'>,
 ): RevealTarget | null {
-  const offer = parseOfferId(reminderId);
-  if (offer !== null) {
-    return activeRule(data.rules, offer.ruleId) === undefined ? null : { screen: 'ahead', id: offer.ruleId };
-  }
   const ref = parseReminderId(reminderId);
   if (ref === null) return null;
   const task = reminderTask(ref, data.tasks);

@@ -197,12 +197,7 @@ export const copy = {
     snoozeShort: '+15 мин',
     snoozeLong: '+1 час',
     done: 'Сделано',
-    // Тихая карточка после «Сделано» у повтора
-    stop: 'Убрать навсегда',
-    offerTitle: (title: string) => `✓ ${title} — на сегодня всё`,
-    offerTitleHourly: (title: string) => `✓ ${title} — до следующего раза`,
-    offerBody: 'Больше не нужно — уберу из повторов',
-    offerChannel: 'Отметки «Сделано»', // имя тихого канала в настройках уведомлений Android
+    stop: 'Убрать', // у повторов: убирает дело совсем
   },
   // Индекс дня недели: 0 = вс, как Date.getDay()
   dates: {
