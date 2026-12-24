@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.jarviswidget'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.jarviswidget"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // ReactHost и HeadlessJsTaskContext для кружка: expo-modules-core подключает react-android только для себя
+  implementation 'com.facebook.react:react-android'
+}

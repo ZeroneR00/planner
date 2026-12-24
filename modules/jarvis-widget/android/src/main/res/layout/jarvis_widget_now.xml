@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- «Сейчас»: первое несделанное крупно в блоке, остальные строки под ним -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/jw_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent">
+
+  <ImageView
+    android:id="@+id/jw_bg"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"
+    android:scaleType="fitXY"
+    android:src="@drawable/jarvis_widget_bg"
+    android:tint="@color/jarvis_widget_bg" />
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <FrameLayout
+      android:id="@+id/jw_now"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content">
+
+      <ImageView
+        android:id="@+id/jw_now_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/jarvis_widget_card"
+        android:tint="@color/jarvis_widget_now" />
+
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="72dp"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="10dp">
+
+        <LinearLayout
+          android:id="@+id/jw_now_open"
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1"
+          android:orientation="vertical">
+
+          <TextView
+            android:id="@+id/jw_now_eyebrow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="@font/jarvis_widget_golos_semibold"
+            android:letterSpacing="0.1"
+            android:maxLines="1"
+            android:textAllCaps="true"
+            android:textColor="@color/jarvis_widget_now_eyebrow"
+            android:textSize="12sp" />
+
+          <TextView
+            android:id="@+id/jw_now_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:fontFamily="@font/jarvis_widget_golos_semibold"
+            android:maxLines="2"
+            android:text="@string/jarvis_widget_open"
+            android:textColor="@color/jarvis_widget_now_text"
+            android:textSize="20sp" />
+        </LinearLayout>
+
+        <FrameLayout
+          android:id="@+id/jw_now_check"
+          android:layout_width="48dp"
+          android:layout_height="48dp"
+          android:visibility="gone">
+
+          <ImageView
+            android:id="@+id/jw_now_ring"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/jarvis_widget_ring_bold" />
+        </FrameLayout>
+      </LinearLayout>
+    </FrameLayout>
+
+    <LinearLayout
+      android:id="@+id/jw_rows"
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_marginTop="4dp"
+      android:layout_weight="1"
+      android:orientation="vertical" />
+  </LinearLayout>
+</FrameLayout>

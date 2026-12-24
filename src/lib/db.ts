@@ -1,6 +1,6 @@
 import { applyChanges, type Changes } from '@/lib/changes';
 import { at } from '@/lib/dates';
-import { rollover } from '@/lib/rollover';
+import { rollover, rolloverChanges } from '@/lib/rollover';
 import { settingsFromRows, settingsToRows, type SettingRow, type Settings } from '@/lib/settings';
 import type { Env, PlannerData, RepeatPattern, Rule, Task } from '@/lib/types';
 
@@ -320,12 +320,7 @@ export function writeSettings(db: Db, patch: Partial<Settings>): void {
 /** Смена дня прямо в базе: загрузить, применить rollover, записать. Возвращает данные для памяти. */
 export function startDay(db: Db, env: Env): PlannerData {
   const data = loadData(db, env.today);
-  const diff = rollover({ ...data, now: env.now, makeId: env.makeId });
-  const changes: Changes = {
-    putTasks: [...diff.created, ...diff.updated],
-    removeTasks: diff.removed,
-    removeRules: diff.removedRules,
-  };
+  const changes = rolloverChanges(rollover({ ...data, now: env.now, makeId: env.makeId }));
   writeChanges(db, changes);
   return applyChanges(data, changes);
 }

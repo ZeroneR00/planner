@@ -155,9 +155,14 @@ export function formatHeaderDateShort(date: string): string {
   return `${at(copy.dates.weekdayShort, weekdayOf(date))} · ${dayMonth(date)}`;
 }
 
+/** «сб, 17 октября» */
+export function formatDayWeekday(date: string): string {
+  return `${at(copy.dates.weekdayShort, weekdayOf(date))}, ${dayMonth(date)}`;
+}
+
 /** «сегодня, сб, 17 октября» / «завтра, вс, 18 октября» / «вт, 20 октября» */
 export function formatDayLong(date: string, today: string): string {
-  const base = `${at(copy.dates.weekdayShort, weekdayOf(date))}, ${dayMonth(date)}`;
+  const base = formatDayWeekday(date);
   const diff = diffDays(today, date);
   if (diff === 0) return `${copy.dates.today}, ${base}`;
   if (diff === 1) return `${copy.dates.tomorrow}, ${base}`;

@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 
 import { cleanupPhotos } from '@/hooks/use-photos';
 import { useReminderActions, useReminders } from '@/hooks/use-reminders';
+import { onWidgetChanged, runWidgetActions, useWidget } from '@/hooks/use-widget';
 import { applyChanges, type Changes } from '@/lib/changes';
 import { msUntilNextDay, nowIso, today } from '@/lib/dates';
 import { loadSettings, migrate, photoNames, startDay, writeChanges, writeSettings, type Db } from '@/lib/db';
@@ -26,7 +27,9 @@ export async function prepareDatabase(db: SQLiteDatabase): Promise<void> {
 }
 
 function startToday(db: Db): PlannerData {
-  const data = startDay(db, currentEnv());
+  // Сначала отметки с виджета, которые не разобрал фон (например, «Джарвис Dev» без dev-сервера)
+  const env = currentEnv();
+  const data = runWidgetActions(db, env) ?? startDay(db, env);
   if (__DEV__) console.log(`[база] ${data.today}: задач ${data.tasks.length}, повторов ${data.rules.length}`);
   return data;
 }
@@ -56,6 +59,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     });
     return () => subscription.remove();
   }, [reload]);
+  // Кружок на виджете, пока приложение живо: фоновая задача уже записала в базу
+  useEffect(() => onWidgetChanged(reload), [reload]);
   // Полночь, пока приложение открыто: тот же reload, что при возврате в приложение
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -83,6 +88,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [db]);
   // При возврате в приложение не перечитываем: настройки меняет только этот экран
   const [settings, setSettings] = useState(() => loadSettings(db));
+  useWidget(data, settings.theme);
   const commit = (changes: Changes) => {
     writeChanges(db, changes); // сначала база: упала запись — память не трогаем
     setData((d) => applyChanges(d, changes));

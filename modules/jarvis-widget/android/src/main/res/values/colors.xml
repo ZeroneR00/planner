@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Палитра «Ночь» из src/theme.ts: образцы в списке виджетов и виджет до первого снимка.
+     Потом цвета приходят со снимком — по теме из «Настроек» -->
+<resources>
+  <color name="jarvis_widget_bg">#111316</color>
+  <color name="jarvis_widget_text">#ECEDEF</color>
+  <color name="jarvis_widget_secondary">#9BA0A8</color>
+  <color name="jarvis_widget_done">#80868F</color>
+  <color name="jarvis_widget_accent">#C6F36B</color>
+  <color name="jarvis_widget_mark">#111316</color>
+  <color name="jarvis_widget_ring">#5F656E</color>
+  <color name="jarvis_widget_ring_fill">#00000000</color>
+  <color name="jarvis_widget_now">#1C1F24</color>
+  <color name="jarvis_widget_now_text">#ECEDEF</color>
+  <color name="jarvis_widget_now_secondary">#9BA0A8</color>
+  <color name="jarvis_widget_now_eyebrow">#C6F36B</color>
+  <color name="jarvis_widget_now_done">#C6F36B</color>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- «ещё 3»: не влезло по высоте. Высота = MORE в TodayWidgets.kt -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/jw_more"
+  android:layout_width="match_parent"
+  android:layout_height="28dp"
+  android:fontFamily="@font/jarvis_widget_golos_regular"
+  android:gravity="center_vertical"
+  android:maxLines="1"
+  android:paddingStart="44dp"
+  android:textSize="13sp" />

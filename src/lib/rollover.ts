@@ -1,3 +1,4 @@
+import type { Changes } from '@/lib/changes';
 import { ruleOccursOn } from '@/lib/rules';
 import { placeInDay, withPhoto, withTime } from '@/lib/task-actions';
 import type { Rule, Task } from '@/lib/types';
@@ -103,4 +104,13 @@ export function rollover({ tasks, rules, today, now, makeId }: RolloverInput): R
     .map((r) => r.id);
 
   return { created, updated, removed, removedRules };
+}
+
+/** Итог смены дня как Changes: для базы и для снимка виджета на будущие дни. */
+export function rolloverChanges(diff: RolloverDiff): Changes {
+  return {
+    putTasks: [...diff.created, ...diff.updated],
+    removeTasks: diff.removed,
+    removeRules: diff.removedRules,
+  };
 }

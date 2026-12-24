@@ -22,10 +22,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 
+import { pushWidget } from '@/hooks/use-widget';
 import { applyChanges } from '@/lib/changes';
 import { copy } from '@/lib/copy';
 import { localDateTime, nowIso, nowTime, today } from '@/lib/dates';
-import { startDay, writeChanges, type Db } from '@/lib/db';
+import { loadSettings, startDay, writeChanges, type Db } from '@/lib/db';
 import { makeId } from '@/lib/id';
 import { isReminderAction, reminderActionChanges, type ReminderAction } from '@/lib/reminder-actions';
 import {
@@ -176,6 +177,13 @@ async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<boolean
   return !allowed;
 }
 
+/** Уведомления по этим данным — в общей очереди. Для фоновых задач: кнопок уведомления и виджета. */
+export function syncReminders(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<void> {
+  return enqueue(async () => {
+    await sync(data);
+  });
+}
+
 /**
  * Кнопка из уведомления: и из фоновой задачи, и из слушателя при живом приложении.
  * Смена дня, расчёт и запись — синхронно, без await: два вызова не перемешаются,
@@ -186,9 +194,9 @@ export async function runReminderAction(db: Db, reminderId: string, action: Remi
   const changes = reminderActionChanges(data, reminderId, action, nowTime(), nowIso());
   if (changes !== null) writeChanges(db, changes);
   const next = changes === null ? data : applyChanges(data, changes);
-  await enqueue(async () => {
-    await sync(next);
-  });
+  // «Сделано» из шторки видно на виджете. До await: фоновая задача закроет базу после него
+  if (changes !== null) pushWidget(next, loadSettings(db).theme);
+  await syncReminders(next);
 }
 
 /** Держит уведомления в согласии с задачами и повторами. off — человек запретил уведомления. */

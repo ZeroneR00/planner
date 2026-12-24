@@ -1,0 +1,52 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Три вида виджета «Сегодня»: человек выбирает в списке виджетов телефона -->
+    <receiver
+      android:name="expo.modules.jarviswidget.ListWidget"
+      android:exported="true"
+      android:label="@string/jarvis_widget_list_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/jarvis_widget_list_info" />
+    </receiver>
+    <receiver
+      android:name="expo.modules.jarviswidget.NumberedWidget"
+      android:exported="true"
+      android:label="@string/jarvis_widget_numbered_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/jarvis_widget_numbered_info" />
+    </receiver>
+    <receiver
+      android:name="expo.modules.jarviswidget.NowWidget"
+      android:exported="true"
+      android:label="@string/jarvis_widget_now_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/jarvis_widget_now_info" />
+    </receiver>
+    <!-- Кружок, полночь, перевод часов -->
+    <receiver
+      android:name="expo.modules.jarviswidget.WidgetActionReceiver"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+      </intent-filter>
+    </receiver>
+    <!-- Запись отметок в базу: JS без интерфейса, не задерживая следующие нажатия -->
+    <service
+      android:name="expo.modules.jarviswidget.WidgetJobService"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
+  </application>
+</manifest>

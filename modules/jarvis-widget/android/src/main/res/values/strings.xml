@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Исключение из «тексты только в copy.ts»: список виджетов телефон показывает до запуска JS.
+     Тексты на самих виджетах приходят из copy.ts вместе со снимком -->
+<resources>
+  <string name="jarvis_widget_list_name">Дела на сегодня</string>
+  <string name="jarvis_widget_list_description">Кружок отмечает «Сделано», сделанное зачёркнуто внизу</string>
+  <string name="jarvis_widget_numbered_name">Дела по номерам</string>
+  <string name="jarvis_widget_numbered_description">Только несделанные: 1, 2, 3. Тап по номеру — сделано</string>
+  <string name="jarvis_widget_now_name">Сейчас</string>
+  <string name="jarvis_widget_now_description">Первое дело крупно, остальные под ним</string>
+  <!-- Снимка ещё нет: приложение не открывали после установки виджета -->
+  <string name="jarvis_widget_open">Открой Джарвис — покажу дела</string>
+
+  <!-- Образцы для списка виджетов -->
+  <string name="jarvis_widget_sample_header">Сегодня · ср, 23 декабря</string>
+  <string name="jarvis_widget_sample_count">1/4</string>
+  <string name="jarvis_widget_sample_done">сделано 1</string>
+  <string name="jarvis_widget_sample_now">• Сейчас · 15:00</string>
+  <string name="jarvis_widget_sample_1">Позвонить маме</string>
+  <string name="jarvis_widget_sample_2">Купить хлеб</string>
+  <string name="jarvis_widget_sample_3">Зарядка</string>
+  <string name="jarvis_widget_sample_4">Отправить отчёт</string>
+  <string name="jarvis_widget_sample_time">15:00</string>
+  <string name="jarvis_widget_sample_repeat">↻ 19:00</string>
+</resources>
