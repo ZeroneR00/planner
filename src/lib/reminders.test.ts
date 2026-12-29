@@ -249,6 +249,7 @@ describe('planReminders: повторы', () => {
 
 describe('diffReminders', () => {
   const category = REMINDER_CATEGORY;
+  const alarmClock = true;
   const a: Reminder = { id: 't:a:2026-10-18T15:00', title: 'созвон', date: TODAY, time: '15:00', category };
   const b: Reminder = { id: 't:b:2026-10-19T09:00', title: 'врач', date: '2026-10-19', time: '09:00', category };
 
@@ -257,34 +258,54 @@ describe('diffReminders', () => {
       diffReminders(
         [a, b],
         [
-          { id: a.id, title: a.title, category },
-          { id: b.id, title: b.title, category },
+          { id: a.id, title: a.title, category, alarmClock },
+          { id: b.id, title: b.title, category, alarmClock },
         ],
       ),
     ).toEqual({ cancel: [], schedule: [] });
   });
 
   it('другой текст — отменить и поставить заново', () => {
-    expect(diffReminders([a], [{ id: a.id, title: 'старое', category }])).toEqual({ cancel: [a.id], schedule: [a] });
+    expect(diffReminders([a], [{ id: a.id, title: 'старое', category, alarmClock }])).toEqual({
+      cancel: [a.id],
+      schedule: [a],
+    });
   });
 
   it('новое — поставить, лишнее — отменить', () => {
-    expect(diffReminders([b], [{ id: a.id, title: a.title, category }])).toEqual({ cancel: [a.id], schedule: [b] });
+    expect(diffReminders([b], [{ id: a.id, title: a.title, category, alarmClock }])).toEqual({
+      cancel: [a.id],
+      schedule: [b],
+    });
   });
 
   it('другие кнопки — переставить', () => {
     const h: Reminder = { ...a, id: 'h:w:2026-10-18T15:00', category: HOURLY_CATEGORY };
-    expect(diffReminders([h], [{ id: h.id, title: h.title, category }])).toEqual({ cancel: [h.id], schedule: [h] });
-    expect(diffReminders([h], [{ id: h.id, title: h.title, category: HOURLY_CATEGORY }])).toEqual({
+    expect(diffReminders([h], [{ id: h.id, title: h.title, category, alarmClock }])).toEqual({
+      cancel: [h.id],
+      schedule: [h],
+    });
+    expect(diffReminders([h], [{ id: h.id, title: h.title, category: HOURLY_CATEGORY, alarmClock }])).toEqual({
       cancel: [],
       schedule: [],
     });
   });
 
   it('поставлено без кнопок — переставить', () => {
-    expect(diffReminders([a], [{ id: a.id, title: a.title, category: null }])).toEqual({
+    expect(diffReminders([a], [{ id: a.id, title: a.title, category: null, alarmClock }])).toEqual({
       cancel: [a.id],
       schedule: [a],
+    });
+  });
+
+  it('поставлено обычным способом, не будильником — переставить один раз', () => {
+    expect(diffReminders([a], [{ id: a.id, title: a.title, category, alarmClock: false }])).toEqual({
+      cancel: [a.id],
+      schedule: [a],
+    });
+    expect(diffReminders([a], [{ id: a.id, title: a.title, category, alarmClock: true }])).toEqual({
+      cancel: [],
+      schedule: [],
     });
   });
 });

@@ -9,8 +9,8 @@ import type { PlannerData, Rule, Task } from '@/lib/types';
 
 /** category — набор кнопок уведомления. */
 export type Reminder = { id: string; title: string; date: string; time: string; category: string };
-/** У поставленных до кнопок категории нет. */
-export type ScheduledReminder = { id: string; title: string; category: string | null };
+/** У поставленных до кнопок категории нет. alarmClock — поставлено «как будильник». */
+export type ScheduledReminder = { id: string; title: string; category: string | null; alarmClock: boolean };
 
 /** Набор кнопок «+15 мин · +1 час · Сделано» — у задач без повтора. */
 export const REMINDER_CATEGORY = 'reminder';
@@ -114,6 +114,7 @@ function planHourly(
 /**
  * Что отменить и что поставить, чтобы запланированное совпало с planned.
  * Другая категория или её нет — переставляем: так уведомления получат нужные кнопки.
+ * Все наши теперь «как будильник»: старые, поставленные обычным способом, переставляются один раз.
  */
 export function diffReminders(
   planned: readonly Reminder[],
@@ -124,7 +125,7 @@ export function diffReminders(
   const cancel: string[] = [];
   for (const s of scheduled) {
     const w = wanted.get(s.id);
-    if (w !== undefined && w.title === s.title && s.category === w.category) kept.add(s.id);
+    if (w !== undefined && w.title === s.title && s.category === w.category && s.alarmClock) kept.add(s.id);
     else cancel.push(s.id);
   }
   return { cancel, schedule: planned.filter((r) => !kept.has(r.id)) };

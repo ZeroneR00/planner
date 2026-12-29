@@ -43,6 +43,10 @@ import type { PlannerData } from '@/lib/types';
 // Единственное место с expo- Какие напоминания должны стоять, решает reminders.ts
 
 const CHANNEL_ID = 'reminders';
+// «Как будильник» (setAlarmClock): Android не откладывает его в Doze. Обычный точный будильник
+// телефон, долго лежавший с погашенным экраном, копит и выдаёт пачкой — например, на зарядке.
+// Подробности — DECISIONS.md, 2026-12-29
+const DELIVERY = 'alarmClock' as const;
 /** Тихий канал карточки «Убрать навсегда» (этап 22, убрана на этапе 23) — удаляем из настроек. */
 const OLD_OFFER_CHANNEL_ID = 'offers';
 
@@ -144,6 +148,12 @@ async function ensureCategory(): Promise<void> {
   categoryReady = true;
 }
 
+/** Способ доставки поставленного: у триггера expo — объединение типов, delivery есть только у даты. */
+function deliveryOf(trigger: unknown): string | null {
+  if (typeof trigger !== 'object' || trigger === null || !('delivery' in trigger)) return null;
+  return typeof trigger.delivery === 'string' ? trigger.delivery : null;
+}
+
 /** Ставит и отменяет уведомления по задачам и повторам, убирает из шторки устаревшие. true — уведомления выключены. */
 async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<boolean> {
   const now = { date: today(), time: nowTime() };
@@ -152,6 +162,7 @@ async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<boolean
     id: r.identifier,
     title: r.content.title ?? '',
     category: r.content.categoryIdentifier ?? null,
+    alarmClock: deliveryOf(r.trigger) === DELIVERY,
   }));
   // Нечего ставить — не спрашиваем, но запрет помним: иначе первая задача со временем
   // после пустого списка не показала бы «уведомления выключены»
@@ -168,8 +179,15 @@ async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<boolean
         type: SchedulableTriggerInputTypes.DATE,
         date: localDateTime(r.date, r.time),
         channelId: CHANNEL_ID,
+        delivery: DELIVERY,
       },
     });
+  }
+  if (__DEV__) {
+    // Для проверки на телефоне: доходит ли способ доставки до Android и обратно
+    const after = await getAllScheduledNotificationsAsync();
+    const alarms = after.filter((r) => deliveryOf(r.trigger) === DELIVERY).length;
+    console.log(`[напоминания] поставлено ${after.length}, из них будильником ${alarms}`);
   }
   // Сделали, убрали или перенесли — висящее уведомление больше не нужно
   const shown = (await getPresentedNotificationsAsync()).map((n) => n.request.identifier);
