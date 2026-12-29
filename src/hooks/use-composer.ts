@@ -206,6 +206,12 @@ export function useComposer() {
     },
     // Тап по экрану во время диктовки — закончить раньше: сказанное записывается
     finishVoice: () => voice.finish(),
+    // «Отменить» у 🎙 — оговорился: запись прервать, услышанное выбросить, ничего не добавлять
+    cancelVoice: () => {
+      abortVoice();
+      setDraft(emptyDraft);
+      setNotice(null);
+    },
     // Тап по полю во время диктовки — остановить и поправить услышанное руками
     focusField: () => {
       setSheet(null);

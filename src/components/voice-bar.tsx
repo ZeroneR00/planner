@@ -9,7 +9,7 @@ import { circle, pressedOpacity, size, space } from '@/theme';
 
 type Props = { composer: Composer; onType: () => void };
 
-/** Тема «Голос»: внизу вместо поля — «Аа» слева, большая 🎙 по центру, 📷 справа. Тапов на запись столько же. */
+/** Тема «Голос»: внизу вместо поля — «Аа» слева, большая 🎙 по центру, 📷 справа; пока слушает, вместо 📷 — × «Отменить». */
 export function VoiceBar({ composer: c, onType }: Props) {
   const { colors, text } = useTheme();
   const styles = useStyles();
@@ -57,12 +57,12 @@ export function VoiceBar({ composer: c, onType }: Props) {
         )}
       </View>
       <Pressable
-        onPress={openCamera}
+        onPress={listening ? c.cancelVoice : openCamera}
         accessibilityRole="button"
-        accessibilityLabel={copy.photo.take}
+        accessibilityLabel={listening ? copy.voice.cancelLabel : copy.photo.take}
         style={({ pressed }) => [styles.side, pressed && styles.pressed]}
       >
-        <Icon name="camera" size={20} color={colors.text} />
+        <Icon name={listening ? 'close' : 'camera'} size={20} color={listening ? colors.danger : colors.text} />
       </Pressable>
     </View>
   );

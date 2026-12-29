@@ -38,7 +38,7 @@ export default function TodayScreen() {
     // Снизу отступ от системной панели даёт поле записи: при открытой клавиатуре он не нужен
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView style={styles.screen} behavior="padding">
-        {/* Шапка и список — вместе: во время диктовки их накрывает ListenCatcher, а поле записи — нет */}
+        {/* Во время диктовки шапку и список накрывает ListenCatcher (у списка он в FloatingLayer), а поле записи — нет */}
         <View style={styles.screen}>
           <View style={styles.header}>
             <View style={styles.titles}>
@@ -51,6 +51,7 @@ export default function TodayScreen() {
               <SettingsButton onPress={() => router.push('/settings')} />
               <AheadButton count={day.aheadCount} onPress={() => router.push('/ahead')} />
             </View>
+            <ListenCatcher composer={composer} />
           </View>
           <View style={styles.screen}>
             {/* handled — тап по кнопкам при открытой клавиатуре срабатывает с первого раза */}
@@ -107,7 +108,6 @@ export default function TodayScreen() {
               </>
             )}
           </View>
-          <ListenCatcher composer={composer} />
         </View>
         <Composer composer={composer} />
       </KeyboardAvoidingView>

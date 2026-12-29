@@ -28,7 +28,7 @@ export default function AheadScreen() {
     // Снизу отступ от системной панели даёт поле записи: при открытой клавиатуре он не нужен
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView style={styles.screen} behavior="padding">
-        {/* Шапка и список — вместе: во время диктовки их накрывает ListenCatcher, а поле записи — нет */}
+        {/* Во время диктовки шапку и список накрывает ListenCatcher (у списка он в FloatingLayer), а поле записи — нет */}
         <View style={styles.screen}>
           <View style={styles.header}>
             <Pressable
@@ -40,6 +40,7 @@ export default function AheadScreen() {
               <Icon name="back" size={22} color={colors.text} strokeWidth={2.2} />
             </Pressable>
             <Text style={text.screenTitle}>{copy.ahead.title}</Text>
+            <ListenCatcher composer={composer} />
           </View>
           <View style={styles.screen}>
             <ScrollView
@@ -69,7 +70,6 @@ export default function AheadScreen() {
               <UndoBar notice={undo.notice} onUndo={undo.revert} onExpire={undo.expire} />
             </FloatingLayer>
           </View>
-          <ListenCatcher composer={composer} />
         </View>
         <Composer composer={composer} />
       </KeyboardAvoidingView>
