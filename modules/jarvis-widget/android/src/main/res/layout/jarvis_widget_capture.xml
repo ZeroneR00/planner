@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Колонка справа у виджетов с делами: 🎙 и под ним «+». Ширина с отступом = layout_marginEnd списка -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="56dp"
+  android:layout_height="match_parent"
+  android:layout_gravity="end"
+  android:orientation="vertical"
+  android:paddingTop="6dp"
+  android:paddingEnd="8dp">
+
+  <FrameLayout
+    android:id="@+id/jw_mic"
+    android:layout_width="48dp"
+    android:layout_height="48dp">
+
+    <ImageView
+      android:id="@+id/jw_mic_fill"
+      android:layout_width="42dp"
+      android:layout_height="42dp"
+      android:layout_gravity="center"
+      android:importantForAccessibility="no"
+      android:src="@drawable/jarvis_widget_circle"
+      android:tint="@color/jarvis_widget_accent" />
+
+    <ImageView
+      android:id="@+id/jw_mic_icon"
+      android:layout_width="22dp"
+      android:layout_height="22dp"
+      android:layout_gravity="center"
+      android:importantForAccessibility="no"
+      android:src="@drawable/jarvis_widget_mic"
+      android:tint="@color/jarvis_widget_mark" />
+  </FrameLayout>
+
+  <FrameLayout
+    android:id="@+id/jw_add"
+    android:layout_width="48dp"
+    android:layout_height="48dp">
+
+    <ImageView
+      android:id="@+id/jw_add_ring"
+      android:layout_width="42dp"
+      android:layout_height="42dp"
+      android:layout_gravity="center"
+      android:importantForAccessibility="no"
+      android:src="@drawable/jarvis_widget_ring"
+      android:tint="@color/jarvis_widget_ring" />
+
+    <ImageView
+      android:id="@+id/jw_add_icon"
+      android:layout_width="20dp"
+      android:layout_height="20dp"
+      android:layout_gravity="center"
+      android:importantForAccessibility="no"
+      android:src="@drawable/jarvis_widget_plus"
+      android:tint="@color/jarvis_widget_text" />
+  </FrameLayout>
+</LinearLayout>

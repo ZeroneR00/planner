@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- «Записать»: только 🎙 и «+», каждая кнопка — половина виджета. Он же — образец в списке виджетов -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent">
+
+  <ImageView
+    android:id="@+id/jw_bg"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"
+    android:scaleType="fitXY"
+    android:src="@drawable/jarvis_widget_bg"
+    android:tint="@color/jarvis_widget_bg" />
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <FrameLayout
+      android:id="@+id/jw_mic"
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1">
+
+      <ImageView
+        android:id="@+id/jw_mic_fill"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:layout_gravity="center"
+        android:importantForAccessibility="no"
+        android:src="@drawable/jarvis_widget_circle"
+        android:tint="@color/jarvis_widget_accent" />
+
+      <ImageView
+        android:id="@+id/jw_mic_icon"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_gravity="center"
+        android:importantForAccessibility="no"
+        android:src="@drawable/jarvis_widget_mic"
+        android:tint="@color/jarvis_widget_mark" />
+    </FrameLayout>
+
+    <FrameLayout
+      android:id="@+id/jw_add"
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1">
+
+      <ImageView
+        android:id="@+id/jw_add_ring"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:layout_gravity="center"
+        android:importantForAccessibility="no"
+        android:src="@drawable/jarvis_widget_ring"
+        android:tint="@color/jarvis_widget_ring" />
+
+      <ImageView
+        android:id="@+id/jw_add_icon"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_gravity="center"
+        android:importantForAccessibility="no"
+        android:src="@drawable/jarvis_widget_plus"
+        android:tint="@color/jarvis_widget_text" />
+    </FrameLayout>
+  </LinearLayout>
+</FrameLayout>

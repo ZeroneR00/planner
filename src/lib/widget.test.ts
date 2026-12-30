@@ -1,12 +1,20 @@
+import { applyChanges } from '@/lib/changes';
 import { copy } from '@/lib/copy';
+import { rollover, rolloverChanges } from '@/lib/rollover';
 import type { PlannerData, Rule, Task } from '@/lib/types';
 import {
   argb,
+  captureChanges,
+  captureResult,
+  captureWhen,
   parseWidgetActions,
+  parseWidgetCaptures,
+  rawCaptureChanges,
   widgetActionChanges,
   widgetData,
   widgetDays,
   type WidgetAction,
+  type WidgetCapture,
   type WidgetDay,
 } from '@/lib/widget';
 import { palettes } from '@/theme';
@@ -206,5 +214,63 @@ describe('parseWidgetActions', () => {
     expect(
       parseWidgetActions(JSON.stringify([null, { ref: 'task:a', date: TODAY, done: 'да', at: AT }, 5])),
     ).toEqual([]);
+  });
+});
+
+describe('запись с рабочего стола', () => {
+  const empty: PlannerData = { today: TODAY, tasks: [], rules: [] };
+
+  function capture(text: string, overrides: Partial<WidgetCapture> = {}): WidgetCapture {
+    return { id: 'c', text, spoken: true, date: TODAY, time: '10:00', ...overrides };
+  }
+
+  function ids() {
+    let n = 0;
+    return () => `new-${n++}`;
+  }
+
+  function add(data: PlannerData, c: WidgetCapture): PlannerData {
+    return applyChanges(data, captureChanges(data, c, captureWhen(c), NOW, ids()));
+  }
+
+  it('день и время из текста', () => {
+    const c = capture('завтра в 9 позвонить маме');
+    expect(add(empty, c).tasks).toMatchObject([{ title: 'позвонить маме', date: TOMORROW, time: '09:00' }]);
+    expect(captureResult(c, captureWhen(c))).toEqual({ kind: 'added', title: 'позвонить маме', when: 'Завтра в 9' });
+  });
+
+  it('без дня — в стикеры', () => {
+    const c = capture('купить хлеб');
+    expect(add(empty, c).tasks).toMatchObject([{ title: 'купить хлеб', date: null }]);
+    expect(captureResult(c, captureWhen(c))).toMatchObject({ when: 'В стикеры' });
+  });
+
+  it('повтор — правило и экземпляр на сегодня, смена дня второго не делает', () => {
+    const data = add(empty, capture('каждый день зарядка'));
+    expect(data.rules).toMatchObject([{ kind: 'daily', title: 'зарядка' }]);
+    expect(data.tasks).toHaveLength(1);
+    expect(rollover({ ...data, now: NOW, makeId: ids() }).created).toEqual([]);
+  });
+
+  it('сказали только день — названия нет, текст ложится стикером как есть', () => {
+    const c = capture('завтра');
+    expect(captureResult(c, captureWhen(c))).toEqual({ kind: 'noTitle' });
+    const raw = applyChanges(empty, rawCaptureChanges(empty, c, NOW, ids()));
+    expect(raw.tasks).toMatchObject([{ title: 'завтра', date: null }]);
+  });
+
+  it('сказали до полуночи, записали после: «завтра» — уже сегодня, «сегодня» уходит в стикеры', () => {
+    const late = { date: '2026-10-17', time: '23:59' };
+    let data = add(empty, capture('завтра врач', late));
+    data = applyChanges(data, captureChanges(data, capture('сегодня отчёт', late), captureWhen(capture('сегодня отчёт', late)), NOW, () => 'late'));
+    data = applyChanges(data, rolloverChanges(rollover({ ...data, now: NOW, makeId: ids() })));
+    expect(data.tasks.find((t) => t.title === 'врач')?.date).toBe(TODAY);
+    expect(data.tasks.find((t) => t.title === 'отчёт')).toMatchObject({ date: null, missedOn: '2026-10-17' });
+  });
+
+  it('очередь: битый JSON, пустой текст и неверные записи — пропускаем', () => {
+    const good = capture('хлеб');
+    expect(parseWidgetCaptures(JSON.stringify([good, { ...good, text: ' ' }, { id: 1 }, null]))).toEqual([good]);
+    expect(parseWidgetCaptures('{')).toEqual([]);
   });
 });

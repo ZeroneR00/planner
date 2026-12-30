@@ -27,9 +27,9 @@ export async function prepareDatabase(db: SQLiteDatabase): Promise<void> {
 }
 
 function startToday(db: Db): PlannerData {
-  // Сначала отметки с виджета, которые не разобрал фон (например, «Джарвис Dev» без dev-сервера)
+  // Сначала отметки и записи с рабочего стола, которые не разобрал фон (например, «Джарвис Dev» без dev-сервера)
   const env = currentEnv();
-  const data = runWidgetActions(db, env) ?? startDay(db, env);
+  const data = runWidgetActions(db, env)?.data ?? startDay(db, env);
   if (__DEV__) console.log(`[база] ${data.today}: задач ${data.tasks.length}, повторов ${data.rules.length}`);
   return data;
 }
@@ -50,7 +50,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   // инициализатор дважды (StrictMode в dev), второй вызов ничего не изменит: rollover идемпотентен
   const [data, setData] = useState(() => startToday(db));
   const reload = useCallback(() => setData(startToday(db)), [db]);
-  const reminders = useReminders(data);
+  // При возврате в приложение не перечитываем: настройки меняет только этот экран
+  const [settings, setSettings] = useState(() => loadSettings(db));
+  const reminders = useReminders(data, settings);
   useReminderActions(db, reload);
   // Кнопку в уведомлении могли нажать при свёрнутом приложении — база уже другая. Заодно смена дня
   useEffect(() => {
@@ -86,8 +88,6 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     cleanupPhotos(photoNames(db));
   }, [db]);
-  // При возврате в приложение не перечитываем: настройки меняет только этот экран
-  const [settings, setSettings] = useState(() => loadSettings(db));
   useWidget(data, settings.theme);
   const commit = (changes: Changes) => {
     writeChanges(db, changes); // сначала база: упала запись — память не трогаем

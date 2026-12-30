@@ -25,6 +25,8 @@ internal data class Colors(
   val nowSecondary: Int,
   val nowEyebrow: Int,
   val nowDone: Int,
+  val surface: Int,
+  val danger: Int,
 ) {
   companion object {
     fun from(o: JSONObject) = Colors(
@@ -41,6 +43,9 @@ internal data class Colors(
       nowSecondary = o.getInt("nowSecondary"),
       nowEyebrow = o.getInt("nowEyebrow"),
       nowDone = o.getInt("nowDone"),
+      // Снимок от версии до 1.3 их не знает — из-за этого виджеты не должны опустеть
+      surface = o.optInt("surface", o.getInt("now")),
+      danger = o.optInt("danger", 0xFFF87171.toInt()),
     )
 
     /** «Ночь» из res/values/colors.xml — пока снимка нет. */
@@ -58,6 +63,8 @@ internal data class Colors(
       nowSecondary = context.getColor(R.color.jarvis_widget_now_secondary),
       nowEyebrow = context.getColor(R.color.jarvis_widget_now_eyebrow),
       nowDone = context.getColor(R.color.jarvis_widget_now_done),
+      surface = context.getColor(R.color.jarvis_widget_now),
+      danger = context.getColor(R.color.jarvis_widget_danger),
     )
   }
 }
@@ -82,6 +89,37 @@ internal data class Texts(
       open = o.getString("open"),
       toggle = o.getString("toggle"),
     )
+  }
+}
+
+/** Тексты плашки записи и её кнопок: из снимка, а пока его нет (или он от старой версии) — из strings.xml. */
+internal class PanelTexts private constructor(private val json: JSONObject?, private val context: Context) {
+  val mic = pick("mic", R.string.jarvis_capture_mic)
+  val add = pick("add", R.string.jarvis_capture_add)
+  val listening = pick("listening", R.string.jarvis_capture_listening)
+  val cancel = pick("cancel", R.string.jarvis_capture_cancel)
+  val send = pick("send", R.string.jarvis_capture_send)
+  val placeholder = pick("placeholder", R.string.jarvis_capture_placeholder)
+  val saving = pick("saving", R.string.jarvis_capture_saving)
+  val saved = pick("saved", R.string.jarvis_capture_saved)
+  val noTitle = pick("noTitle", R.string.jarvis_capture_no_title)
+  val notHeard = pick("notHeard", R.string.jarvis_capture_not_heard)
+  val noAccess = pick("noAccess", R.string.jarvis_capture_no_access)
+  val offline = pick("offline", R.string.jarvis_capture_offline)
+  val failed = pick("failed", R.string.jarvis_capture_failed)
+
+  private fun pick(key: String, fallback: Int): String =
+    json?.optString(key).orEmpty().ifEmpty { context.getString(fallback) }
+
+  companion object {
+    fun load(context: Context): PanelTexts {
+      val texts = try {
+        WidgetStore.data(context)?.let { JSONObject(it).optJSONObject("texts") }
+      } catch (e: JSONException) {
+        null
+      }
+      return PanelTexts(texts, context)
+    }
   }
 }
 

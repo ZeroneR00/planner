@@ -20,9 +20,9 @@ import android.view.View
 import android.widget.RemoteViews
 import java.util.Calendar
 
-internal enum class Kind { LIST, NUMBERED, NOW }
+internal enum class Kind { LIST, NUMBERED, NOW, CAPTURE }
 
-/** Три виджета в списке телефона — один код, разный вид. */
+/** Виджеты в списке телефона — один код, разный вид. */
 abstract class TodayWidgetProvider internal constructor(private val kind: Kind) : AppWidgetProvider() {
   override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
     for (id in ids) TodayWidgets.render(context, manager, id, kind)
@@ -43,6 +43,9 @@ class NumberedWidget : TodayWidgetProvider(Kind.NUMBERED)
 
 /** «Сейчас»: первое дело крупно, остальные под ним. */
 class NowWidget : TodayWidgetProvider(Kind.NOW)
+
+/** «Записать»: только 🎙 и «+». */
+class CaptureWidget : TodayWidgetProvider(Kind.CAPTURE)
 
 /** Цвет по теме: на Android 12+ виджет сам переключается вместе с темой телефона. */
 internal class Painter(context: Context, private val light: Colors, private val dark: Colors) {
@@ -74,12 +77,14 @@ internal object TodayWidgets {
   private const val FOOTER = 22
   private const val LIST_CHROME = 12 + 10 + 28 // отступы и шапка
   private const val NOW_CHROME = 10 + 10 + 92 + 4 // отступы, блок «Сейчас» с текстом в две строки
+  private const val TWO_BUTTONS = 100 // ниже «+» под 🎙 не помещается
   private const val DEFAULT_HEIGHT = 180 // лаунчер не сообщил размер
 
   private val PROVIDERS = listOf(
     ListWidget::class.java to Kind.LIST,
     NumberedWidget::class.java to Kind.NUMBERED,
     NowWidget::class.java to Kind.NOW,
+    CaptureWidget::class.java to Kind.CAPTURE,
   )
 
   /** Перерисовать все виджеты Джарвиса на рабочем столе. */
@@ -123,19 +128,23 @@ internal object TodayWidgets {
     val snapshot = WidgetModel.load(context)
     val day = snapshot?.day(WidgetModel.today(), WidgetStore.peekActions(context))
     val open = openApp(context)
+    val height = heightDp(manager.getAppWidgetOptions(id))
+    if (kind == Kind.CAPTURE) {
+      val fallback = Colors.fallback(context)
+      return buttons(context, Painter(context, snapshot?.light ?: fallback, snapshot?.dark ?: fallback), height)
+    }
     if (snapshot == null || day == null) {
       // Снимка нет или он старше недели: приложение давно не открывали
       val fallback = Colors.fallback(context)
       val paint = Painter(context, snapshot?.light ?: fallback, snapshot?.dark ?: fallback)
-      return closed(context, paint, snapshot?.texts?.open ?: context.getString(R.string.jarvis_widget_open), open)
+      return closed(context, paint, snapshot?.texts?.open ?: context.getString(R.string.jarvis_widget_open), open, height)
     }
     val paint = Painter(context, snapshot.light, snapshot.dark)
     val target = Target(context, paint, snapshot.texts, day, id, open)
-    val height = heightDp(manager.getAppWidgetOptions(id))
     return when (kind) {
       Kind.LIST -> list(target, height, numbered = false)
       Kind.NUMBERED -> list(target, height, numbered = true)
-      Kind.NOW -> now(target, height)
+      Kind.NOW, Kind.CAPTURE -> now(target, height)
     }
   }
 
@@ -162,9 +171,31 @@ internal object TodayWidgets {
     views.setOnClickPendingIntent(R.id.jw_root, open)
   }
 
-  private fun closed(context: Context, paint: Painter, text: String, open: PendingIntent?): RemoteViews {
+  /** 🎙 и под ним «+»: открывают плашку записи, а не приложение. */
+  private fun capture(context: Context, views: RemoteViews, paint: Painter, height: Int) {
+    val texts = PanelTexts.load(context)
+    paint.tint(views, R.id.jw_mic_fill, Colors::accent)
+    paint.tint(views, R.id.jw_mic_icon, Colors::mark)
+    views.setOnClickPendingIntent(R.id.jw_mic, CaptureActivity.pending(context, voice = true))
+    views.setContentDescription(R.id.jw_mic, texts.mic)
+    paint.tint(views, R.id.jw_add_ring, Colors::ring)
+    paint.tint(views, R.id.jw_add_icon, Colors::text)
+    views.setOnClickPendingIntent(R.id.jw_add, CaptureActivity.pending(context, voice = false))
+    views.setContentDescription(R.id.jw_add, texts.add)
+    views.setViewVisibility(R.id.jw_add, if (height < TWO_BUTTONS) View.GONE else View.VISIBLE)
+  }
+
+  private fun buttons(context: Context, paint: Painter, height: Int): RemoteViews {
+    val views = RemoteViews(context.packageName, R.layout.jarvis_widget_buttons)
+    paint.tint(views, R.id.jw_bg, Colors::bg)
+    capture(context, views, paint, height)
+    return views
+  }
+
+  private fun closed(context: Context, paint: Painter, text: String, open: PendingIntent?, height: Int): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.jarvis_widget_list)
     frame(views, paint, open)
+    capture(context, views, paint, height)
     views.setViewVisibility(R.id.jw_header, View.GONE)
     views.setTextViewText(R.id.jw_empty, text)
     paint.text(views, R.id.jw_empty, Colors::text)
@@ -174,6 +205,7 @@ internal object TodayWidgets {
   private fun list(t: Target, height: Int, numbered: Boolean): RemoteViews {
     val views = RemoteViews(t.context.packageName, R.layout.jarvis_widget_list)
     frame(views, t.paint, t.open)
+    capture(t.context, views, t.paint, height)
     val done = t.day.rows.count { it.done }
     val rows = if (numbered) t.day.rows.filterNot { it.done } else t.day.rows
 
@@ -209,6 +241,7 @@ internal object TodayWidgets {
   private fun now(t: Target, height: Int): RemoteViews {
     val views = RemoteViews(t.context.packageName, R.layout.jarvis_widget_now)
     frame(views, t.paint, t.open)
+    capture(t.context, views, t.paint, height)
     t.paint.tint(views, R.id.jw_now_bg, Colors::now)
     views.setOnClickPendingIntent(R.id.jw_now_open, t.open)
     val first = t.day.rows.firstOrNull { !it.done }

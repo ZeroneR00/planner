@@ -1,5 +1,7 @@
 import { Keyboard, Pressable, Text, View } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
 
+import { CancelSwipe } from '@/components/cancel-swipe';
 import { Icon } from '@/components/icon';
 import { MicButton } from '@/components/mic-button';
 import type { Composer } from '@/hooks/use-composer';
@@ -9,11 +11,12 @@ import { circle, pressedOpacity, size, space } from '@/theme';
 
 type Props = { composer: Composer; onType: () => void };
 
-/** Тема «Голос»: внизу вместо поля — «Аа» слева, большая 🎙 по центру, 📷 справа; пока слушает, вместо 📷 — × «Отменить». */
+/** Тема «Голос»: внизу вместо поля — «Аа» слева, большая 🎙 по центру, 📷 справа; пока слушает, вместо 📷 — × «Отменить», к ней 🎙 можно смахнуть. */
 export function VoiceBar({ composer: c, onType }: Props) {
   const { colors, text } = useTheme();
   const styles = useStyles();
   const { listening } = c.mic;
+  const drag = useSharedValue(0);
   const heard = listening && c.text.trim() !== '';
 
   // Пока слушает — стоп, услышанное остаётся в поле
@@ -46,7 +49,14 @@ export function VoiceBar({ composer: c, onType }: Props) {
       <View style={styles.center}>
         {/* Высота — как у слушающей: кнопка растёт, а панель не прыгает */}
         <View style={styles.mic}>
-          <MicButton big listening={listening} level={c.mic.level} onPress={toggleVoice} />
+          <MicButton
+            big
+            listening={listening}
+            level={c.mic.level}
+            drag={drag}
+            onPress={toggleVoice}
+            onCancel={c.cancelVoice}
+          />
         </View>
         {heard ? (
           <Text style={[text.body, styles.heard]} numberOfLines={2}>
@@ -56,14 +66,18 @@ export function VoiceBar({ composer: c, onType }: Props) {
           <Text style={[text.mono, styles.caption]}>{copy.voice.touchAndSpeak}</Text>
         )}
       </View>
-      <Pressable
-        onPress={listening ? c.cancelVoice : openCamera}
-        accessibilityRole="button"
-        accessibilityLabel={listening ? copy.voice.cancelLabel : copy.photo.take}
-        style={({ pressed }) => [styles.side, pressed && styles.pressed]}
-      >
-        <Icon name={listening ? 'close' : 'camera'} size={20} color={listening ? colors.danger : colors.text} />
-      </Pressable>
+      {listening ? (
+        <CancelSwipe round drag={drag} onPress={c.cancelVoice} />
+      ) : (
+        <Pressable
+          onPress={openCamera}
+          accessibilityRole="button"
+          accessibilityLabel={copy.photo.take}
+          style={({ pressed }) => [styles.side, pressed && styles.pressed]}
+        >
+          <Icon name="camera" size={20} color={colors.text} />
+        </Pressable>
+      )}
     </View>
   );
 }

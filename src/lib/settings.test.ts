@@ -48,16 +48,28 @@ describe('settingsToRows', () => {
       voiceReplies: false,
     });
     expect(
-      settingsFromRows(settingsToRows({ voiceReplies: true, voice: 'dmitri', theme: 'day' })),
+      settingsFromRows(settingsToRows({ voiceReplies: true, voice: 'dmitri', theme: 'day', sound: 'bell' })),
     ).toEqual({
       voiceReplies: true,
       voice: 'dmitri',
       theme: 'day',
+      sound: 'bell',
     });
   });
 
   it('тема — id', () => {
     expect(settingsToRows({ theme: 'night' })).toEqual([{ key: 'theme', value: 'night' }]);
+  });
+});
+
+describe('звук напоминаний', () => {
+  it('по умолчанию — «Мягкий»', () => {
+    expect(settingsFromRows([]).sound).toBe('soft');
+  });
+
+  it('читается как id, чужой — по умолчанию', () => {
+    expect(settingsFromRows([{ key: 'reminder_sound', value: 'phone' }]).sound).toBe('phone');
+    expect(settingsFromRows([{ key: 'reminder_sound', value: 'siren' }]).sound).toBe('soft');
   });
 });
 

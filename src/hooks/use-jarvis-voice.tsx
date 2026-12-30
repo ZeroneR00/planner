@@ -2,6 +2,7 @@ import { NativeModule, requireOptionalNativeModule } from 'expo';
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 
 import { usePlanner } from '@/hooks/use-planner';
+import { soundFile, type SoundChoice } from '@/lib/sounds';
 import {
   PHONE_VOICE,
   SPEECH_SPEED,
@@ -10,6 +11,7 @@ import {
   percent,
   retryDelay,
   voiceUrl,
+  type VoiceChoice,
   type VoiceId,
   type VoiceState,
 } from '@/lib/voices';
@@ -31,6 +33,8 @@ declare class JarvisVoiceModule extends NativeModule<VoiceEvents> {
   speak(text: string, speed: number): Promise<string>;
   stop(): void;
   playSample(id: string): Promise<void>;
+  /** Файл из res/raw без расширения; null — системный звук уведомлений. */
+  playSound(file: string | null): Promise<void>;
 }
 
 // Expo Go и старая сборка без модуля: свой голос молчит, отвечает голос телефона, ничего не качаем
@@ -58,6 +62,26 @@ export function jarvisStop(): void {
 
 function playSample(id: VoiceId): void {
   native?.playSample(id).catch(warn('не сыграл образец'));
+}
+
+/** «Прослушать» звук напоминаний. */
+export function playSound(sound: SoundChoice, voice: VoiceChoice): void {
+  native?.playSound(soundFile(sound, voice)).catch(warn('не сыграл звук'));
+}
+
+/**
+ * Для фоновой задачи: интерфейса нет, JarvisVoiceProvider голос не загружал.
+ * Не скачан или не загрузился — скажет телефон.
+ */
+export async function ensureVoice(choice: VoiceChoice): Promise<void> {
+  if (native === null || choice === PHONE_VOICE || loaded === choice) return;
+  try {
+    if (!(await native.installed()).includes(choice)) return;
+    await native.load(choice);
+    loaded = choice;
+  } catch (error) {
+    warn('не загрузил голос в фоне')(error);
+  }
 }
 
 const READY: VoiceState = { kind: 'ready' };

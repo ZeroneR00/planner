@@ -59,6 +59,38 @@ export function say(text: string): void {
   );
 }
 
+// Дольше ответ не ждём: фоновая задача живёт 20 с
+const SAY_LIMIT_MS = 10_000;
+
+function phoneSayAndWait(text: string): Promise<void> {
+  const loading = load();
+  if (loading === null) return Promise.resolve();
+  return loading.then(async (s) => {
+    await s.stop();
+    await new Promise<void>((resolve) => {
+      const done = () => resolve();
+      s.speak(text, { language: 'ru-RU', onDone: done, onStopped: done, onError: done });
+    });
+  });
+}
+
+/** Сказать и дождаться конца: фоновая задача не должна закончиться раньше фразы. Ошибок не бросает. */
+export async function sayAndWait(text: string): Promise<void> {
+  const own = jarvisSpeak(text);
+  const speaking = own === null ? phoneSayAndWait(text) : own.then(() => undefined, () => phoneSayAndWait(text));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, SAY_LIMIT_MS);
+  });
+  try {
+    await Promise.race([speaking, limit]);
+  } catch (error) {
+    if (__DEV__) console.warn('[голос] не сказал', error);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Сказать голосом телефона, даже если свой готов: «Прослушать» у голоса телефона в настройках. */
 export function sayWithPhone(text: string): void {
   jarvisStop();

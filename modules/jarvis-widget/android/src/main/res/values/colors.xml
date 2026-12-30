@@ -15,4 +15,5 @@
   <color name="jarvis_widget_now_secondary">#9BA0A8</color>
   <color name="jarvis_widget_now_eyebrow">#C6F36B</color>
   <color name="jarvis_widget_now_done">#C6F36B</color>
+  <color name="jarvis_widget_danger">#F87171</color>
 </resources>

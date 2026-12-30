@@ -1,9 +1,11 @@
 import { applyChanges, type Changes } from '@/lib/changes';
+import { editText, emptyDraft, resolveWhen, type When } from '@/lib/composer';
 import { copy } from '@/lib/copy';
 import { addDays, formatDayWeekday, formatTime } from '@/lib/dates';
 import { shownTitle } from '@/lib/photo';
 import { rollover, rolloverChanges } from '@/lib/rollover';
-import { toggleDone } from '@/lib/task-actions';
+import { spokenWhen } from '@/lib/reply';
+import { addTask, toggleDone } from '@/lib/task-actions';
 import { resolveTheme, type ThemeChoice } from '@/lib/theme-choice';
 import { todayView } from '@/lib/today-view';
 import type { PlannerData, Task } from '@/lib/types';
@@ -11,7 +13,7 @@ import { palettes, type Palette } from '@/theme';
 
 // Виджеты на рабочем столе: JS считает снимок, модуль jarvis-widget хранит его и рисует без JS
 
-/** Фоновая задача, которую запускает кружок на виджете; то же имя в WidgetActionReceiver.kt. */
+/** Фоновая задача, которую запускают кружок на виджете и плашка записи; то же имя в HeadlessRunner. */
 export const WIDGET_TASK = 'JarvisWidgetActions';
 
 /** Сколько дней в снимке: в полночь при закрытом приложении виджет сам показывает следующий. */
@@ -38,6 +40,8 @@ export type WidgetColors = {
   nowSecondary: number;
   nowEyebrow: number; // «• СЕЙЧАС»
   nowDone: number; // большой кружок в «Сейчас»
+  surface: number; // плашка записи
+  danger: number; // 🎙 на ней, пока слушает
 };
 
 /** {n} подставляет виджет. */
@@ -49,6 +53,20 @@ export type WidgetTexts = {
   doneCount: string;
   open: string;
   toggle: string;
+  // Плашка записи с рабочего стола
+  mic: string;
+  add: string;
+  listening: string;
+  cancel: string;
+  send: string;
+  placeholder: string;
+  saving: string;
+  saved: string;
+  noTitle: string;
+  notHeard: string;
+  noAccess: string;
+  offline: string;
+  failed: string;
 };
 
 /** light / dark — для «Как в телефоне»; у выбранной темы они одинаковые. */
@@ -65,6 +83,19 @@ const TEXTS: WidgetTexts = {
   doneCount: copy.widget.doneCount,
   open: copy.widget.open,
   toggle: copy.widget.toggle,
+  mic: copy.voice.start,
+  add: copy.widget.add,
+  listening: copy.voice.listening,
+  cancel: copy.voice.cancel,
+  send: copy.composer.send,
+  placeholder: copy.composer.placeholder,
+  saving: copy.widget.saving,
+  saved: copy.widget.saved,
+  noTitle: copy.reply.noTitle,
+  notHeard: copy.voice.notHeard,
+  noAccess: copy.voice.noAccess,
+  offline: copy.voice.offline,
+  failed: copy.voice.failed,
 };
 
 /** '#RRGGBB' или '#RRGGBBAA' → знаковый 32-битный ARGB. */
@@ -93,6 +124,8 @@ function widgetColors(p: Palette): WidgetColors {
     nowSecondary: argb(p.nowSecondary),
     nowEyebrow: argb(p.nowEyebrow),
     nowDone: argb(p.nowDone),
+    surface: argb(p.surface),
+    danger: argb(p.danger),
   };
 }
 
@@ -157,13 +190,71 @@ function isWidgetAction(value: unknown): value is WidgetAction {
   );
 }
 
-/** Очередь отметок из модуля. Битый JSON → [], неверные записи пропускаем. */
-export function parseWidgetActions(json: string): WidgetAction[] {
+/**
+ * Запись с рабочего стола: что сказали или напечатали на плашке. date и time — когда это было:
+ * «завтра» считается от них, даже если до базы дошло на следующий день.
+ */
+export type WidgetCapture = { id: string; text: string; spoken: boolean; date: string; time: string };
+
+/** Что показать на плашке. noTitle — сказали только «завтра»: плашка даёт дописать. */
+export type CaptureResult = { kind: 'added'; title: string; when: string } | { kind: 'noTitle' };
+
+/** Тот же разбор, что у поля в приложении. */
+export function captureWhen(c: WidgetCapture): When {
+  return resolveWhen(editText(emptyDraft, c.text, c.date, c.time), c.date, c.time);
+}
+
+export function captureResult(c: WidgetCapture, when: When): CaptureResult {
+  if (when.title === '') return { kind: 'noTitle' };
+  return { kind: 'added', title: when.title, when: spokenWhen(when, c.date) };
+}
+
+/** Новое дело в дне, когда его записали: если день уже прошёл, дальше решит смена дня. */
+export function captureChanges(
+  data: PlannerData,
+  c: WidgetCapture,
+  when: When,
+  now: string,
+  makeId: () => string,
+): Changes {
+  return addTask({ ...data, today: c.date }, when, now, makeId);
+}
+
+/** Названия нет, а дописать некому — плашку закрыли: текст стикером как есть, мысль не теряется. */
+export function rawCaptureChanges(data: PlannerData, c: WidgetCapture, now: string, makeId: () => string): Changes {
+  const when: When = { title: c.text.trim(), date: null, repeat: null, time: null, fromText: false };
+  return addTask(data, when, now, makeId);
+}
+
+function isWidgetCapture(value: unknown): value is WidgetCapture {
+  if (typeof value !== 'object' || value === null) return false;
+  const c = value as Record<string, unknown>;
+  return (
+    typeof c.id === 'string' &&
+    typeof c.text === 'string' &&
+    c.text.trim() !== '' &&
+    typeof c.spoken === 'boolean' &&
+    typeof c.date === 'string' &&
+    typeof c.time === 'string'
+  );
+}
+
+function parseList<T>(json: string, isItem: (value: unknown) => value is T): T[] {
   let raw: unknown;
   try {
     raw = JSON.parse(json);
   } catch {
     return [];
   }
-  return Array.isArray(raw) ? raw.filter(isWidgetAction) : [];
+  return Array.isArray(raw) ? raw.filter(isItem) : [];
+}
+
+/** Очередь отметок из модуля. Битый JSON → [], неверные записи пропускаем. */
+export function parseWidgetActions(json: string): WidgetAction[] {
+  return parseList(json, isWidgetAction);
+}
+
+/** Очередь записей с рабочего стола. */
+export function parseWidgetCaptures(json: string): WidgetCapture[] {
+  return parseList(json, isWidgetCapture);
 }

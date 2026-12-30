@@ -105,6 +105,7 @@ internal object HeadlessRunner {
   private const val TASK = "JarvisWidgetActions" // WIDGET_TASK в src/lib/widget.ts
   private const val TASK_TIMEOUT_MS = 20_000L
   private const val GUARD_MS = 25_000L // работу в любом случае отпускаем
+  private const val READY_CHECK_MS = 150L
   private const val MAX_ROUNDS = 3 // JS не забирает очередь — не крутимся вечно
 
   private val main = Handler(Looper.getMainLooper())
@@ -112,7 +113,18 @@ internal object HeadlessRunner {
   // JS сейчас разбирает очередь: новые отметки он подхватит следующим кругом
   private var busy = false
 
-  /** Из приёмника, после новой отметки. */
+  /** Плашка открылась: запустить JS заранее, пока человек говорит. */
+  fun warm(app: Context) {
+    if (!canRun(app)) return
+    try {
+      val host = (app as? ReactApplication)?.reactHost ?: return
+      if (host.currentReactContext == null) host.start()
+    } catch (e: Exception) {
+      Log.w(TAG, "не запустил JS заранее", e)
+    }
+  }
+
+  /** После новой отметки или записи. */
   fun request(app: Context) {
     if (busy || !canRun(app)) return
     if (!WidgetJob.schedule(app)) run(app) {}
@@ -132,7 +144,7 @@ internal object HeadlessRunner {
    * («App react context shouldn't be created before») и роняет приложение при открытии.
    * Там очередь разберёт приложение, когда его откроют; уже запущенный JS — можно.
    */
-  private fun canRun(app: Context): Boolean {
+  fun canRun(app: Context): Boolean {
     val host = (app as? ReactApplication)?.reactHost ?: return false
     val debuggable = (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     return !debuggable || host.currentReactContext != null
@@ -145,7 +157,7 @@ internal object HeadlessRunner {
       if (ended.compareAndSet(false, true)) {
         guard?.let { main.removeCallbacks(it) }
         // Пока JS работал, могли нажать ещё — разобрать и это
-        if (n < MAX_ROUNDS && WidgetStore.peekActions(app).length() > 0) {
+        if (n < MAX_ROUNDS && WidgetStore.hasWork(app)) {
           round(app, n + 1, done)
         } else {
           busy = false
@@ -156,17 +168,33 @@ internal object HeadlessRunner {
     guard = Runnable { end() }.also { main.postDelayed(it, GUARD_MS) }
     try {
       val host = (app as? ReactApplication)?.reactHost ?: return end()
+      // Контекст появляется раньше самого JS: пока JS грузится (его уже запустила плашка), задачу
+      // он молча не примет — поэтому ждём готовности и по событию, и проверкой
+      var started = false
+      val begin: (ReactContext) -> Unit = { context ->
+        if (!started && !ended.get()) {
+          started = true
+          start(context, end)
+        }
+      }
       val current = host.currentReactContext
-      if (current != null) {
-        start(current, end)
+      if (current != null && current.hasActiveReactInstance()) {
+        begin(current)
       } else {
         host.addReactInstanceEventListener(object : ReactInstanceEventListener {
           override fun onReactContextInitialized(context: ReactContext) {
             host.removeReactInstanceEventListener(this)
-            start(context, end)
+            main.post { begin(context) }
           }
         })
-        host.start()
+        main.postDelayed(object : Runnable {
+          override fun run() {
+            if (started || ended.get()) return
+            val ready = host.currentReactContext
+            if (ready != null && ready.hasActiveReactInstance()) begin(ready) else main.postDelayed(this, READY_CHECK_MS)
+          }
+        }, READY_CHECK_MS)
+        if (current == null) host.start()
       }
     } catch (e: Exception) {
       Log.w(TAG, "не запустил JS", e)

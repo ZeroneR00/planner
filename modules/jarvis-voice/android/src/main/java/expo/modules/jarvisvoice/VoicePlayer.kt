@@ -7,6 +7,8 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.SystemClock
 import com.k2fsa.sherpa.onnx.OfflineTts
@@ -30,6 +32,7 @@ class VoicePlayer(private val context: Context) {
   // под lock
   private var track: AudioTrack? = null
   private var sample: MediaPlayer? = null
+  private var ringtone: Ringtone? = null
 
   // только на executor
   private var tts: OfflineTts? = null
@@ -221,6 +224,15 @@ class VoicePlayer(private val context: Context) {
     }
   }
 
+  /** Звук уведомлений телефона — для «Прослушать» у «Звук телефона». */
+  fun playPhoneSound() {
+    stop()
+    val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
+    synchronized(lock) {
+      ringtone = RingtoneManager.getRingtone(context, uri)?.also { it.play() }
+    }
+  }
+
   /** Замолчать сразу: и речь, и образец. */
   fun stop() {
     synchronized(lock) {
@@ -236,6 +248,8 @@ class VoicePlayer(private val context: Context) {
         it.release()
       }
       sample = null
+      ringtone?.let { runCatching { it.stop() } }
+      ringtone = null
     }
   }
 

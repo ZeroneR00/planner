@@ -1,24 +1,25 @@
 import type { ReactNode } from 'react';
-import { Keyboard, Pressable, Text, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
 
-import { Icon } from '@/components/icon';
+import { CancelSwipe } from '@/components/cancel-swipe';
 import { ListenCatcher } from '@/components/listen-catcher';
 import { MicButton } from '@/components/mic-button';
 import type { Composer } from '@/hooks/use-composer';
 import { useKeyboardShown } from '@/hooks/use-keyboard-shown';
 import { themedStyles, useTheme } from '@/hooks/use-theme';
-import { copy } from '@/lib/copy';
-import { pressedOpacity, size, space } from '@/theme';
+import { space } from '@/theme';
 
 type Props = { composer: Composer; children?: ReactNode };
 
 /**
  * Всё, что висит над списком у нижнего края: 🎙 справа и под ней плашка «Вернуть» (children).
  * Столбиком — плашка любой высоты поднимает кнопку, и они не налезают друг на друга.
- * Пока слушает — слева от 🎙 «Отменить»; под ними слой «тап по списку — закончить».
+ * Пока слушает — слева от 🎙 «Отменить», к ней 🎙 можно смахнуть; под ними слой «тап по списку — закончить».
  */
 export function FloatingLayer({ composer: c, children }: Props) {
-  const { colors, details, text } = useTheme();
+  const { details } = useTheme();
+  const drag = useSharedValue(0);
   const styles = useStyles();
   const keyboardShown = useKeyboardShown();
   // Поле пустое и клавиатура спрятана: тап по полю, чтобы печатать, прячет кнопку без лишнего нажатия.
@@ -44,18 +45,14 @@ export function FloatingLayer({ composer: c, children }: Props) {
       <View style={styles.layer} pointerEvents="box-none">
         {showMic && (
           <View style={styles.mic} pointerEvents="box-none">
-            {c.mic.listening && (
-              <Pressable
-                onPress={c.cancelVoice}
-                accessibilityRole="button"
-                accessibilityLabel={copy.voice.cancelLabel}
-                style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
-              >
-                <Icon name="close" size={18} color={colors.text} strokeWidth={2.2} />
-                <Text style={[text.buttonSecondary, styles.cancelText]}>{copy.voice.cancel}</Text>
-              </Pressable>
-            )}
-            <MicButton listening={c.mic.listening} level={c.mic.level} onPress={toggleVoice} />
+            {c.mic.listening && <CancelSwipe drag={drag} onPress={c.cancelVoice} />}
+            <MicButton
+              listening={c.mic.listening}
+              level={c.mic.level}
+              drag={drag}
+              onPress={toggleVoice}
+              onCancel={c.cancelVoice}
+            />
           </View>
         )}
         {children}
@@ -64,7 +61,7 @@ export function FloatingLayer({ composer: c, children }: Props) {
   );
 }
 
-const useStyles = themedStyles(({ colors, radius }) => ({
+const useStyles = themedStyles(() => ({
   layer: {
     position: 'absolute',
     left: space[12],
@@ -80,26 +77,5 @@ const useStyles = themedStyles(({ colors, radius }) => ({
     gap: space[24], // ореол на громком голосе не заходит на «Отменить»
     marginRight: space[4],
     marginBottom: space[12],
-  },
-  cancel: {
-    height: size.button,
-    paddingLeft: space[14],
-    paddingRight: space[18],
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[8],
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    backgroundColor: colors.surface,
-    elevation: 8,
-    shadowColor: colors.shadow,
-  },
-  // Цвет — явно: в темах с заливкой у стиля кнопки он может быть другим
-  cancelText: {
-    color: colors.text,
-  },
-  pressed: {
-    opacity: pressedOpacity,
   },
 }));

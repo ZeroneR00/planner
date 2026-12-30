@@ -13,6 +13,18 @@ private val SAMPLES = mapOf(
   "irina" to R.raw.jarvis_sample_irina,
 )
 
+// Звуки напоминаний (src/lib/sounds.ts). Ссылки через R, а не поиск по имени: пропавший файл не даст собрать
+private val SOUNDS = mapOf(
+  "jarvis_sound_soft" to R.raw.jarvis_sound_soft,
+  "jarvis_sound_bright" to R.raw.jarvis_sound_bright,
+  "jarvis_sound_drop" to R.raw.jarvis_sound_drop,
+  "jarvis_sound_bell" to R.raw.jarvis_sound_bell,
+  "jarvis_sound_voice_ruslan" to R.raw.jarvis_sound_voice_ruslan,
+  "jarvis_sound_voice_dmitri" to R.raw.jarvis_sound_voice_dmitri,
+  "jarvis_sound_voice_denis" to R.raw.jarvis_sound_voice_denis,
+  "jarvis_sound_voice_irina" to R.raw.jarvis_sound_voice_irina,
+)
+
 /** Свой голос Джарвиса: голоса Piper на устройстве, синтез sherpa-onnx без интернета. */
 class JarvisVoiceModule : Module() {
   private val context by lazy {
@@ -74,6 +86,15 @@ class JarvisVoiceModule : Module() {
     AsyncFunction("playSample") { id: String ->
       val res = SAMPLES[id] ?: throw IllegalArgumentException("Нет образца голоса $id")
       player.playSample(res)
+    }
+
+    // null — звук уведомлений телефона
+    AsyncFunction("playSound") { file: String? ->
+      if (file == null) {
+        player.playPhoneSound()
+      } else {
+        player.playSample(SOUNDS[file] ?: throw IllegalArgumentException("Нет звука $file"))
+      }
     }
 
     OnDestroy {

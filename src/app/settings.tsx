@@ -6,13 +6,14 @@ import { Icon } from '@/components/icon';
 import { SettingRow } from '@/components/setting-row';
 import { ThemePicker } from '@/components/theme-picker';
 import { OwnVoiceNote, VoiceRow } from '@/components/voice-row';
-import { useJarvisVoice } from '@/hooks/use-jarvis-voice';
+import { playSound, useJarvisVoice } from '@/hooks/use-jarvis-voice';
 import { usePlanner } from '@/hooks/use-planner';
 import { openReminderSound } from '@/hooks/use-reminders';
 import { hush, say, sayWithPhone } from '@/hooks/use-reply';
 import { useTheme } from '@/hooks/use-theme';
 import { versionText } from '@/hooks/use-version';
 import { copy } from '@/lib/copy';
+import { SOUNDS, type SoundChoice } from '@/lib/sounds';
 import { PHONE_VOICE, VOICES, type VoiceChoice } from '@/lib/voices';
 import { pressedOpacity, space, touch } from '@/theme';
 
@@ -32,6 +33,15 @@ export default function SettingsScreen() {
   const chooseVoice = (id: VoiceChoice) => {
     if (id !== settings.voice) changeSettings({ voice: id });
     listen(id);
+  };
+  const listenSound = (sound: SoundChoice) => {
+    hush();
+    playSound(sound, settings.voice);
+  };
+  // Выбрал — сразу слышно, как будет звучать напоминание
+  const chooseSound = (sound: SoundChoice) => {
+    if (sound !== settings.sound) changeSettings({ sound });
+    listenSound(sound);
   };
   const toggleReplies = () => {
     const on = !settings.voiceReplies;
@@ -86,10 +96,21 @@ export default function SettingsScreen() {
         </View>
         <View style={styles.section}>
           <Text style={text.section}>{copy.settings.reminders}</Text>
+          <Text style={[text.note, styles.label]}>{copy.settings.soundList}</Text>
+          {SOUNDS.map((sound) => (
+            <VoiceRow
+              key={sound}
+              name={copy.sounds.names[sound]}
+              note={copy.sounds.notes[sound]}
+              selected={sound === settings.sound}
+              onSelect={() => chooseSound(sound)}
+              onListen={() => listenSound(sound)}
+            />
+          ))}
           <SettingRow
             title={copy.settings.reminderSound}
             note={copy.settings.inPhone}
-            onPress={() => void openReminderSound()}
+            onPress={() => void openReminderSound(settings)}
           />
         </View>
         <View style={styles.section}>

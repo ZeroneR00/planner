@@ -34,6 +34,27 @@
         android:name="android.appwidget.provider"
         android:resource="@xml/jarvis_widget_now_info" />
     </receiver>
+    <receiver
+      android:name="expo.modules.jarviswidget.CaptureWidget"
+      android:exported="true"
+      android:label="@string/jarvis_widget_capture_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/jarvis_widget_capture_info" />
+    </receiver>
+    <!-- Плашка записи: своя задача, чтобы не вытащить за собой открытый Джарвис -->
+    <activity
+      android:name="expo.modules.jarviswidget.CaptureActivity"
+      android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+      android:excludeFromRecents="true"
+      android:exported="false"
+      android:launchMode="singleTask"
+      android:taskAffinity=""
+      android:theme="@style/JarvisCapture"
+      android:windowSoftInputMode="adjustResize" />
     <!-- Кружок, полночь, перевод часов -->
     <receiver
       android:name="expo.modules.jarviswidget.WidgetActionReceiver"

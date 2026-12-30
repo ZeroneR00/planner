@@ -7,13 +7,15 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * Снимок дел от JS и очередь отметок кружком. Приложение, фоновая задача и приёмник —
- * в одном процессе, поэтому хватает @Synchronized.
+ * Снимок дел от JS, очереди отметок кружком и записей с плашки. Приложение, фоновая задача, приёмник
+ * и плашка — в одном процессе, поэтому хватает @Synchronized.
  */
 internal object WidgetStore {
   private const val PREFS = "jarvis_widget"
   private const val DATA = "data"
   private const val ACTIONS = "actions"
+  private const val CAPTURES = "captures"
+  private const val DRAFT = "draft"
 
   private fun prefs(context: Context): SharedPreferences =
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -28,24 +30,50 @@ internal object WidgetStore {
 
   // commit, а не apply: отметка не должна потеряться, если процесс сразу убьют
   @Synchronized
-  fun addAction(context: Context, action: JSONObject) {
-    val list = peekActions(context).put(action)
-    prefs(context).edit().putString(ACTIONS, list.toString()).commit()
-  }
+  fun addAction(context: Context, action: JSONObject) = add(context, ACTIONS, action)
 
   @Synchronized
-  fun peekActions(context: Context): JSONArray =
+  fun peekActions(context: Context): JSONArray = peek(context, ACTIONS)
+
+  /** JSON-массив отметок; очередь очищается. */
+  @Synchronized
+  fun takeActions(context: Context): String = take(context, ACTIONS)
+
+  /** Запись с плашки: WidgetCapture в src/lib/widget.ts. */
+  @Synchronized
+  fun addCapture(context: Context, capture: JSONObject) = add(context, CAPTURES, capture)
+
+  @Synchronized
+  fun takeCaptures(context: Context): String = take(context, CAPTURES)
+
+  /** Есть ли что разобрать JS. */
+  @Synchronized
+  fun hasWork(context: Context): Boolean =
+    peek(context, ACTIONS).length() > 0 || peek(context, CAPTURES).length() > 0
+
+  /** Недопечатанное на плашке. */
+  @Synchronized
+  fun draft(context: Context): String = prefs(context).getString(DRAFT, null).orEmpty()
+
+  @Synchronized
+  fun setDraft(context: Context, text: String) {
+    prefs(context).edit().putString(DRAFT, text).commit()
+  }
+
+  private fun add(context: Context, key: String, item: JSONObject) {
+    prefs(context).edit().putString(key, peek(context, key).put(item).toString()).commit()
+  }
+
+  private fun peek(context: Context, key: String): JSONArray =
     try {
-      JSONArray(prefs(context).getString(ACTIONS, null) ?: "[]")
+      JSONArray(prefs(context).getString(key, null) ?: "[]")
     } catch (e: JSONException) {
       JSONArray()
     }
 
-  /** JSON-массив отметок; очередь очищается. */
-  @Synchronized
-  fun takeActions(context: Context): String {
-    val list = peekActions(context)
-    prefs(context).edit().remove(ACTIONS).commit()
+  private fun take(context: Context, key: String): String {
+    val list = peek(context, key)
+    prefs(context).edit().remove(key).commit()
     return list.toString()
   }
 }

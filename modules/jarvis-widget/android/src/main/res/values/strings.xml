@@ -8,8 +8,25 @@
   <string name="jarvis_widget_numbered_description">Только несделанные: 1, 2, 3. Тап по номеру — сделано</string>
   <string name="jarvis_widget_now_name">Сейчас</string>
   <string name="jarvis_widget_now_description">Первое дело крупно, остальные под ним</string>
+  <string name="jarvis_widget_capture_name">Записать</string>
+  <string name="jarvis_widget_capture_description">Микрофон и «+»: записать мысль, не открывая Джарвис</string>
   <!-- Снимка ещё нет: приложение не открывали после установки виджета -->
   <string name="jarvis_widget_open">Открой Джарвис — покажу дела</string>
+
+  <!-- Плашка записи, пока снимка нет; дальше — из copy.ts -->
+  <string name="jarvis_capture_mic">Надиктовать голосом</string>
+  <string name="jarvis_capture_add">Записать текстом</string>
+  <string name="jarvis_capture_listening">Слушаю… Тап по экрану — закончить</string>
+  <string name="jarvis_capture_cancel">Отменить</string>
+  <string name="jarvis_capture_send">Добавить</string>
+  <string name="jarvis_capture_placeholder">Запиши мысль — разберёшь потом</string>
+  <string name="jarvis_capture_saving">Записываю…</string>
+  <string name="jarvis_capture_saved">Записал</string>
+  <string name="jarvis_capture_no_title">Не понял, что записать</string>
+  <string name="jarvis_capture_not_heard">Не расслышал — скажи ещё раз</string>
+  <string name="jarvis_capture_no_access">Нет доступа к микрофону</string>
+  <string name="jarvis_capture_offline">Без интернета голос не распознался</string>
+  <string name="jarvis_capture_failed">Не получилось распознать голос</string>
 
   <!-- Образцы для списка виджетов -->
   <string name="jarvis_widget_sample_header">Сегодня · ср, 23 декабря</string>

@@ -15,8 +15,12 @@
   <LinearLayout
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:layout_marginEnd="56dp"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:paddingStart="10dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="2dp"
+    android:paddingBottom="10dp">
 
     <FrameLayout
       android:layout_width="match_parent"
@@ -126,4 +130,6 @@
         android:textSize="13sp" />
     </LinearLayout>
   </LinearLayout>
+
+  <include layout="@layout/jarvis_widget_capture" />
 </FrameLayout>

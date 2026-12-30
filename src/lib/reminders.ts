@@ -9,8 +9,14 @@ import type { PlannerData, Rule, Task } from '@/lib/types';
 
 /** category — набор кнопок уведомления. */
 export type Reminder = { id: string; title: string; date: string; time: string; category: string };
-/** У поставленных до кнопок категории нет. alarmClock — поставлено «как будильник». */
-export type ScheduledReminder = { id: string; title: string; category: string | null; alarmClock: boolean };
+/** У поставленных до кнопок категории нет. alarmClock — поставлено «как будильник». channel — категория Android, от неё звук. */
+export type ScheduledReminder = {
+  id: string;
+  title: string;
+  category: string | null;
+  alarmClock: boolean;
+  channel: string | null;
+};
 
 /** Набор кнопок «+15 мин · +1 час · Сделано» — у задач без повтора. */
 export const REMINDER_CATEGORY = 'reminder';
@@ -119,13 +125,20 @@ function planHourly(
 export function diffReminders(
   planned: readonly Reminder[],
   scheduled: readonly ScheduledReminder[],
+  channel: string,
 ): { cancel: string[]; schedule: Reminder[] } {
   const wanted = new Map(planned.map((r) => [r.id, r]));
   const kept = new Set<string>();
   const cancel: string[] = [];
   for (const s of scheduled) {
     const w = wanted.get(s.id);
-    if (w !== undefined && w.title === s.title && s.category === w.category && s.alarmClock) kept.add(s.id);
+    const same =
+      w !== undefined &&
+      w.title === s.title &&
+      s.category === w.category &&
+      s.alarmClock &&
+      s.channel === channel; // сменили звук — ставим заново
+    if (same) kept.add(s.id);
     else cancel.push(s.id);
   }
   return { cancel, schedule: planned.filter((r) => !kept.has(r.id)) };

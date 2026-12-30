@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, type GestureResponderEvent } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -22,6 +22,8 @@ type Props = {
   listening: boolean;
   level: SharedValue<number>;
   onPress: () => void;
+  onCancel: () => void; // смахнули в сторону отмены
+  drag: SharedValue<number>; // на сколько dp смахнули — по нему краснеет «Отменить»
   big?: boolean; // «Голос»: большая по центру нижней панели, а не «в воздухе»
 };
 
@@ -32,6 +34,8 @@ const BODY_PULSE = 0.08;
 const PULSE_MS = 100;
 // Тап — кнопка за столько вырастает до size.voiceListening (большая — до voiceBigListening)
 const GROW_MS = 220;
+// Отпустил, не дотянув до отмены, или отменил — кнопка возвращается на место
+const RETURN_MS = 180;
 // Пока ждёт: три кольца по очереди расходятся за WAVE_MS и тают — в любой теме.
 // Большая 🎙 «Голоса» — до 2,4 кнопки; «в воздухе» — до 2: в углу кольца не уходят за край экрана и под поле
 const WAVE_MS = 3000;
@@ -50,8 +54,9 @@ const WAVES = [
  * Кнопка диктовки «в воздухе» (в «Голосе» — большая по центру нижней панели).
  * Ждёт — цвета акцента, от неё мерно расходятся и тают три кольца.
  * Слушает — вырастает, краснеет, сама кнопка и ореол пульсируют в такт голосу.
+ * Не отрывая палец (или коснувшись снова), смахнул к «Отменить» — влево, в «Голосе» вправо — запись отменена.
  */
-export function MicButton({ listening, level, onPress, big = false }: Props) {
+export function MicButton({ listening, level, onPress, onCancel, drag, big = false }: Props) {
   const { colors } = useTheme();
   const styles = useStyles();
   const reach = big ? WAVE_REACH : WAVE_REACH_FLOATING;
@@ -61,14 +66,46 @@ export function MicButton({ listening, level, onPress, big = false }: Props) {
   // Запись — с касания, держать не надо. Читалка экрана касания не шлёт, только «нажатие» —
   // поэтому onPress срабатывает, только если касания не было, иначе отпускание пальца остановило бы запись
   const touched = useRef(false);
+  // Касание, когда уже слушает, — закончить, но только на отпускании: иначе смахнуть было бы поздно
+  const started = useRef(false);
+  const swiped = useRef(false);
+  const originX = useRef(0);
+  const side = big ? 1 : -1;
   const pressIn = () => {
     touched.current = true;
-    onPress();
+    started.current = !listening;
+    if (!listening) onPress();
   };
   const press = () => {
-    if (touched.current) touched.current = false;
-    else onPress();
+    if (!touched.current) onPress();
+    // Пока держали, запись могла закончиться сама — тогда отпускание не должно начать новую
+    else if (!started.current && !swiped.current && listening) onPress();
+    touched.current = false;
   };
+
+  const touchStart = (e: GestureResponderEvent) => {
+    originX.current = e.nativeEvent.pageX;
+    swiped.current = false;
+  };
+  const touchMove = (e: GestureResponderEvent) => {
+    if (!listening || swiped.current) return;
+    const moved = side * (e.nativeEvent.pageX - originX.current);
+    if (moved >= size.swipeCancel) {
+      swiped.current = true;
+      drag.set(withTiming(0, { duration: RETURN_MS }));
+      onCancel();
+      return;
+    }
+    drag.set(Math.max(moved, 0));
+  };
+  const touchEnd = () => {
+    drag.set(withTiming(0, { duration: RETURN_MS }));
+  };
+
+  // Запись закончилась сама, пока палец тянул кнопку, — вернуть на место
+  useEffect(() => {
+    if (!listening) drag.set(withTiming(0, { duration: RETURN_MS }));
+  }, [drag, listening]);
 
   useEffect(() => {
     grow.set(withTiming(listening ? 1 : 0, { duration: reducedMotion ? 0 : GROW_MS }));
@@ -90,7 +127,7 @@ export function MicButton({ listening, level, onPress, big = false }: Props) {
     const from = big ? size.voiceBig : size.voice;
     const to = big ? size.voiceBigListening : size.voiceListening;
     const d = from + (to - from) * grow.get();
-    return { width: d, height: d };
+    return { width: d, height: d, transform: [{ translateX: side * drag.get() }] };
   });
   // withTiming — снаружи: это анимация, а не число, и «1 + k * withTiming(…)» даёт NaN — кнопка пропадает
   const pulseStyle = useAnimatedStyle(() => ({
@@ -109,7 +146,15 @@ export function MicButton({ listening, level, onPress, big = false }: Props) {
   }));
 
   return (
-    <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} style={sizeStyle}>
+    <Animated.View
+      entering={FadeIn.duration(200)}
+      exiting={FadeOut.duration(150)}
+      onTouchStart={touchStart}
+      onTouchMove={touchMove}
+      onTouchEnd={touchEnd}
+      onTouchCancel={touchEnd}
+      style={sizeStyle}
+    >
       {listening ? (
         <Animated.View style={[styles.pulse, pulseStyle]} />
       ) : (

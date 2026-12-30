@@ -1,4 +1,6 @@
 import {
+  AndroidAudioContentType,
+  AndroidAudioUsage,
   AndroidImportance,
   DEFAULT_ACTION_IDENTIFIER,
   SchedulableTriggerInputTypes,
@@ -38,11 +40,15 @@ import {
   planReminders,
   staleShown,
 } from '@/lib/reminders';
+import type { Settings } from '@/lib/settings';
+import { soundChannel, soundFile } from '@/lib/sounds';
 import type { PlannerData } from '@/lib/types';
 
-// Единственное место с expo- Какие напоминания должны стоять, решает reminders.ts
+// Единственное место с expo-notifications. Какие напоминания должны стоять, решает reminders.ts
 
-const CHANNEL_ID = 'reminders';
+/** От чего зависит категория уведомлений, то есть звук. */
+type Sound = Pick<Settings, 'sound' | 'voice'>;
+
 // «Как будильник» (setAlarmClock): Android не откладывает его в Doze. Обычный точный будильник
 // телефон, долго лежавший с погашенным экраном, копит и выдаёт пачкой — например, на зарядке.
 // Подробности — DECISIONS.md, 2026-12-29
@@ -86,27 +92,41 @@ function refused(p: NotificationPermissionsStatus): boolean {
   return !p.granted && (!p.canAskAgain || askedThisLaunch);
 }
 
-async function ensureChannel(): Promise<void> {
-  if (Platform.OS !== 'android') return;
-  await setNotificationChannelAsync(CHANNEL_ID, {
-    name: copy.reminders.channel,
+/**
+ * Категория под выбранный звук. Прежние не удаляем: вместе с категорией Android убрал бы из шторки
+ * уже пришедшие напоминания.
+ */
+async function ensureChannel({ sound, voice }: Sound): Promise<string> {
+  const id = soundChannel(sound, voice);
+  if (Platform.OS !== 'android') return id;
+  const file = soundFile(sound, voice);
+  await setNotificationChannelAsync(id, {
+    name: copy.reminders.channel(copy.sounds.names[sound]),
     importance: AndroidImportance.HIGH,
+    ...(file !== null && {
+      sound: `${file}.wav`,
+      audioAttributes: {
+        usage: AndroidAudioUsage.NOTIFICATION,
+        contentType: AndroidAudioContentType.SONIFICATION,
+      },
+    }),
   });
   // Канала может и не быть — тогда ничего
   await deleteNotificationChannelAsync(OLD_OFFER_CHANNEL_ID).catch(() => undefined);
+  return id;
 }
 
 const APP_PACKAGE = 'com.zeroner00.planner'; // как android.package в app.json
 
-/** Системные настройки канала «Напоминания»: звук, вибрация. Не вышло — настройки приложения. */
-export async function openReminderSound(): Promise<void> {
+/** Системные настройки категории выбранного звука: громкость, вибрация. Не вышло — настройки приложения. */
+export async function openReminderSound(sound: Sound): Promise<void> {
   try {
     // Канала может ещё не быть (ни одной задачи со временем) — без него экран канала не откроется
-    await ensureChannel();
+    const channel = await ensureChannel(sound);
     if (Platform.OS !== 'android') throw new Error('Настройки канала есть только на Android');
     await Linking.sendIntent('android.settings.CHANNEL_NOTIFICATION_SETTINGS', [
       { key: 'android.provider.extra.APP_PACKAGE', value: APP_PACKAGE },
-      { key: 'android.provider.extra.CHANNEL_ID', value: CHANNEL_ID },
+      { key: 'android.provider.extra.CHANNEL_ID', value: channel },
     ]);
   } catch (error) {
     if (__DEV__) console.warn('[напоминания] настройки канала', error);
@@ -114,12 +134,12 @@ export async function openReminderSound(): Promise<void> {
   }
 }
 
-async function ensureAllowed(): Promise<boolean> {
-  // Канал — до запроса: на Android 13 без канала системный вопрос не появляется
-  await ensureChannel();
+/** Канал к этому времени уже создан: на Android 13 без канала системный вопрос не появляется. */
+async function ensureAllowed(ask: boolean): Promise<boolean> {
   const current = await getPermissionsAsync();
   if (current.granted) return true;
-  if (refused(current)) return false;
+  // Из фона не спрашиваем — показать вопрос негде; спросит приложение, когда его откроют
+  if (!ask || refused(current)) return false;
   askedThisLaunch = true;
   return (await requestPermissionsAsync()).granted;
 }
@@ -148,6 +168,17 @@ async function ensureCategory(): Promise<void> {
   categoryReady = true;
 }
 
+/** Разрешены ли уведомления прямо сейчас, без вопроса, — для ответа голосом. */
+export async function remindersAllowed(): Promise<boolean> {
+  return (await getPermissionsAsync()).granted;
+}
+
+/** Категория поставленного; у части триггеров expo её нет. */
+function channelOf(trigger: unknown): string | null {
+  if (typeof trigger !== 'object' || trigger === null || !('channelId' in trigger)) return null;
+  return typeof trigger.channelId === 'string' ? trigger.channelId : null;
+}
+
 /** Способ доставки поставленного: у триггера expo — объединение типов, delivery есть только у даты. */
 function deliveryOf(trigger: unknown): string | null {
   if (typeof trigger !== 'object' || trigger === null || !('delivery' in trigger)) return null;
@@ -155,7 +186,7 @@ function deliveryOf(trigger: unknown): string | null {
 }
 
 /** Ставит и отменяет уведомления по задачам и повторам, убирает из шторки устаревшие. true — уведомления выключены. */
-async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<boolean> {
+async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>, sound: Sound, ask: boolean): Promise<boolean> {
   const now = { date: today(), time: nowTime() };
   const planned = planReminders(data, now);
   const scheduled = (await getAllScheduledNotificationsAsync()).map((r) => ({
@@ -163,12 +194,15 @@ async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<boolean
     title: r.content.title ?? '',
     category: r.content.categoryIdentifier ?? null,
     alarmClock: deliveryOf(r.trigger) === DELIVERY,
+    channel: channelOf(r.trigger),
   }));
   // Нечего ставить — не спрашиваем, но запрет помним: иначе первая задача со временем
   // после пустого списка не показала бы «уведомления выключены»
+  const channel = soundChannel(sound.sound, sound.voice);
+  if (planned.length > 0) await ensureChannel(sound);
   const allowed =
-    planned.length === 0 ? !refused(await getPermissionsAsync()) : await ensureAllowed();
-  const { cancel, schedule } = diffReminders(allowed ? planned : [], scheduled);
+    planned.length === 0 ? !refused(await getPermissionsAsync()) : await ensureAllowed(ask);
+  const { cancel, schedule } = diffReminders(allowed ? planned : [], scheduled, channel);
   for (const id of cancel) await cancelScheduledNotificationAsync(id);
   if (schedule.length > 0) await ensureCategory();
   for (const r of schedule) {
@@ -178,7 +212,7 @@ async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<boolean
       trigger: {
         type: SchedulableTriggerInputTypes.DATE,
         date: localDateTime(r.date, r.time),
-        channelId: CHANNEL_ID,
+        channelId: channel,
         delivery: DELIVERY,
       },
     });
@@ -196,9 +230,9 @@ async function sync(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<boolean
 }
 
 /** Уведомления по этим данным — в общей очереди. Для фоновых задач: кнопок уведомления и виджета. */
-export function syncReminders(data: Pick<PlannerData, 'tasks' | 'rules'>): Promise<void> {
+export function syncReminders(data: Pick<PlannerData, 'tasks' | 'rules'>, sound: Sound): Promise<void> {
   return enqueue(async () => {
-    await sync(data);
+    await sync(data, sound, false);
   });
 }
 
@@ -213,26 +247,28 @@ export async function runReminderAction(db: Db, reminderId: string, action: Remi
   if (changes !== null) writeChanges(db, changes);
   const next = changes === null ? data : applyChanges(data, changes);
   // «Сделано» из шторки видно на виджете. До await: фоновая задача закроет базу после него
-  if (changes !== null) pushWidget(next, loadSettings(db).theme);
-  await syncReminders(next);
+  const settings = loadSettings(db);
+  if (changes !== null) pushWidget(next, settings.theme);
+  await syncReminders(next, settings);
 }
 
 /** Держит уведомления в согласии с задачами и повторами. off — человек запретил уведомления. */
-export function useReminders(data: PlannerData): { off: boolean } {
+export function useReminders(data: PlannerData, settings: Settings): { off: boolean } {
   const { tasks, rules } = data;
+  const { sound, voice } = settings;
   const [off, setOff] = useState(false);
-  const latest = useRef<Pick<PlannerData, 'tasks' | 'rules'>>({ tasks, rules });
+  const latest = useRef({ data: { tasks, rules }, sound: { sound, voice } });
 
   const resync = useCallback(() => {
     void enqueue(async () => {
-      setOff(await sync(latest.current));
+      setOff(await sync(latest.current.data, latest.current.sound, true));
     });
   }, []);
 
   useEffect(() => {
-    latest.current = { tasks, rules };
+    latest.current = { data: { tasks, rules }, sound: { sound, voice } };
     resync();
-  }, [tasks, rules, resync]);
+  }, [tasks, rules, sound, voice, resync]);
 
   // Возврат в приложение дотягивает горизонт повторов и подхватывает разрешение из настроек
   useEffect(() => {

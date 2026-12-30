@@ -1,5 +1,6 @@
 // Все тексты интерфейса — здесь. Переименование раздела или кнопки = правка одной строки.
 
+import type { SoundChoice } from '@/lib/sounds';
 import type { ThemeName } from '@/lib/theme-choice';
 
 // Формы названия раздела: что / куда. Переименование — правка этих двух строк
@@ -160,7 +161,8 @@ export const copy = {
     fallbackNote: 'Пока голос скачивается, отвечает голос телефона',
     inPhone: 'в настройках телефона',
     reminders: 'Напоминания', // раздел
-    reminderSound: 'Звук напоминаний',
+    soundList: 'Звук напоминаний', // подпись над списком звуков
+    reminderSound: 'Громкость и вибрация',
     appearance: 'Оформление', // раздел
     followPhone: 'Как в телефоне',
     followPhoneNote: 'Тёмный телефон — Ночь, светлый — День',
@@ -193,8 +195,28 @@ export const copy = {
     none: 'Не скачан',
     listen: (name: string) => `Прослушать ${name}`,
   },
+  // Звуки напоминаний в «Настройках»
+  sounds: {
+    names: {
+      soft: 'Мягкий',
+      bright: 'Бодрый',
+      drop: 'Капля',
+      bell: 'Колокольчик',
+      voice: 'Голос Джарвиса',
+      phone: 'Звук телефона',
+    } satisfies Record<SoundChoice, string>,
+    notes: {
+      soft: 'Две спокойные ноты',
+      bright: 'Три быстрые ноты',
+      drop: 'Короткий «бульк»',
+      bell: 'Один звон',
+      voice: '«Сэр, напоминаю»',
+      phone: 'Обычный звук уведомлений',
+    } satisfies Record<SoundChoice, string>,
+  },
   reminders: {
-    channel: 'Напоминания', // имя канала в настройках уведомлений Android
+    // Имя категории в настройках уведомлений Android: на каждый звук — своя
+    channel: (sound: string) => `Напоминания · ${sound}`,
     // Кнопки в уведомлении
     snoozeShort: '+15 мин',
     snoozeLong: '+1 час',
@@ -208,6 +230,9 @@ export const copy = {
     doneCount: 'сделано {n}',
     open: 'Открой Джарвис — покажу дела', // снимка ещё нет или он устарел
     toggle: 'Отметить', // описание кружка для TalkBack
+    add: 'Записать текстом', // описание «+»
+    saving: 'Записываю…',
+    saved: 'Записал', // Джарвис ещё не ответил, куда легло дело
   },
   // Индекс дня недели: 0 = вс, как Date.getDay()
   dates: {
