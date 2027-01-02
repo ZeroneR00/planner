@@ -11,12 +11,10 @@ import { NowCard } from '@/components/now-card';
 import { PocketList } from '@/components/pocket-list';
 import { RestList } from '@/components/rest-list';
 import { SettingsButton } from '@/components/settings-button';
-import { UndoBar } from '@/components/undo-bar';
 import { useComposer } from '@/hooks/use-composer';
 import { RevealScrollContext, useFlash, useRevealScroll } from '@/hooks/use-reveal';
 import { useToday } from '@/hooks/use-today';
 import { useTheme } from '@/hooks/use-theme';
-import { useUndo } from '@/hooks/use-undo';
 import { copy } from '@/lib/copy';
 import { formatHeaderDate, formatHeaderDateShort } from '@/lib/dates';
 import type { Task } from '@/lib/types';
@@ -26,7 +24,6 @@ export default function TodayScreen() {
   const { text, details } = useTheme();
   const day = useToday();
   const composer = useComposer();
-  const undo = useUndo();
   const flash = useFlash();
   const { scrollRef, reveal } = useRevealScroll();
   // Правка и меню «Когда?» не открыты одновременно
@@ -97,9 +94,7 @@ export default function TodayScreen() {
                 />
               </RevealScrollContext>
             </ScrollView>
-            <FloatingLayer composer={composer}>
-              <UndoBar notice={undo.notice} onUndo={undo.revert} onExpire={undo.expire} />
-            </FloatingLayer>
+            <FloatingLayer composer={composer} />
             {day.moving !== null && (
               <>
                 {/* Тап мимо меню закрывает его */}

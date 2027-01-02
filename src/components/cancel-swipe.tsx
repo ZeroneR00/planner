@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withRepeat,
   withTiming,
   type SharedValue,
@@ -17,114 +18,130 @@ import { copy } from '@/lib/copy';
 import { circle, pressedOpacity, size, space } from '@/theme';
 
 type Props = {
-  drag: SharedValue<number>; // на сколько dp 🎙 смахнули в сторону отмены
+  held: boolean; // 🎙 держат — зовём смахнуть; палец свободен — ✕ просто нажимают
+  drag: SharedValue<number>; // на сколько dp 🎙 смахнули влево
   onPress: () => void;
-  round?: boolean; // «Голос»: круглая × справа от 🎙, а не «‹ Отменить» слева
 };
 
-// Стрелка зовёт в сторону отмены: туда и обратно на столько за столько
-const SWAY = 6;
-const SWAY_MS = 650;
-const ROUND_GROW = 0.25;
+// ✕ ждёт на месте и растёт навстречу 🎙 на столько
+const CLOSE_GROW = 0.25;
+// Волна: стрелки по очереди загораются и плывут влево, от 🎙 к ✕; круг — за WAVE_MS
+const ARROW = 26;
+const ARROWS = [0, 1, 2] as const; // 0 — ближняя к ✕
+const WAVE_MS = 1200;
+const WAVE_STEP = 0.18; // на какую долю круга каждая следующая отстаёт
+const WAVE_WIDTH = 0.3; // и сколько загорается и гаснет
+const WAVE_SHIFT = 7;
+const DIM = 0.25;
+const STILL = 0.7; // «уменьшить движение»: стоят ровно
+// Вся группа ещё и покачивается туда и обратно
+const SWAY = 4;
+const SWAY_MS = 900;
+// Стрелки проявляются не сразу: при коротком нажатии не должны мелькнуть
+const SHOW_DELAY_MS = 150;
+const SHOW_MS = 200;
+const HIDE_MS = 150;
 
 /**
- * «Отменить» во время диктовки: цель, к которой смахивают 🎙. Стрелка покачивается в нужную сторону;
- * чем ближе палец к отмене, тем краснее. Просто нажать тоже можно.
+ * Красная ✕ слева от 🎙 во время диктовки. Держат 🎙 — палец занят: к ✕ бегут стрелки, туда смахивают;
+ * чем ближе палец, тем больше ✕ и тем бледнее стрелки. Пишет без рук — стрелок нет, ✕ нажимают.
  */
-export function CancelSwipe({ drag, onPress, round = false }: Props) {
-  const { colors, text } = useTheme();
+export function CancelSwipe({ held, drag, onPress }: Props) {
+  const { colors } = useTheme();
   const styles = useStyles();
   const reducedMotion = useReducedMotion();
+  const wave = useSharedValue(0);
   const sway = useSharedValue(0);
-  const side = round ? 1 : -1;
+  // Прячем прозрачностью, а не убираем: место стрелок остаётся, и ✕ не прыгает к 🎙
+  const shown = useSharedValue(0);
 
   useEffect(() => {
-    if (reducedMotion) return;
-    sway.set(withRepeat(withTiming(1, { duration: SWAY_MS, easing: Easing.inOut(Easing.quad) }), -1, true));
-    return () => cancelAnimation(sway);
-  }, [sway, reducedMotion]);
+    shown.set(
+      held
+        ? withDelay(SHOW_DELAY_MS, withTiming(1, { duration: SHOW_MS }))
+        : withTiming(0, { duration: HIDE_MS }),
+    );
+  }, [shown, held]);
 
-  const arrowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: side * SWAY * sway.get() }] }));
-  const fillStyle = useAnimatedStyle(() => ({ opacity: Math.min(drag.get() / size.swipeCancel, 1) }));
-  // «Отменить» 🎙 толкает перед собой, круглая × ждёт на месте и растёт навстречу
-  const bodyStyle = useAnimatedStyle(() => ({
-    transform: round
-      ? [{ scale: 1 + ROUND_GROW * Math.min(drag.get() / size.swipeCancel, 1) }]
-      : [{ translateX: -drag.get() }],
+  useEffect(() => {
+    if (reducedMotion || !held) return;
+    wave.set(withRepeat(withTiming(1, { duration: WAVE_MS, easing: Easing.linear }), -1));
+    sway.set(withRepeat(withTiming(1, { duration: SWAY_MS, easing: Easing.inOut(Easing.quad) }), -1, true));
+    return () => {
+      cancelAnimation(wave);
+      cancelAnimation(sway);
+    };
+  }, [wave, sway, reducedMotion, held]);
+
+  const closeStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 + CLOSE_GROW * Math.min(drag.get() / size.swipeCancel, 1) }],
+  }));
+  const arrowsStyle = useAnimatedStyle(() => ({
+    opacity: shown.get() * (1 - Math.min(drag.get() / size.swipeCancel, 1)),
+    transform: [{ translateX: -SWAY * sway.get() }],
   }));
 
   return (
-    <View>
-      {round && (
-        <Animated.View style={[styles.roundArrow, arrowStyle]}>
-          <Icon name="forward" size={18} color={colors.textSecondary} strokeWidth={2.2} />
-        </Animated.View>
-      )}
-      <Animated.View style={bodyStyle}>
+    <View style={styles.row} pointerEvents="box-none">
+      <Animated.View style={closeStyle}>
         <Pressable
           onPress={onPress}
           accessibilityRole="button"
           accessibilityLabel={copy.voice.cancelLabel}
-          style={({ pressed }) => [round ? styles.round : styles.pill, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.close, pressed && styles.pressed]}
         >
-          <Animated.View style={[styles.fill, fillStyle]} />
-          {round ? (
-            <Icon name="close" size={20} color={colors.text} />
-          ) : (
-            <>
-              <Animated.View style={arrowStyle}>
-                <Icon name="back" size={18} color={colors.text} strokeWidth={2.2} />
-              </Animated.View>
-              <Text style={[text.buttonSecondary, styles.label]}>{copy.voice.cancel}</Text>
-            </>
-          )}
+          <Icon name="close" size={22} color={colors.mark} strokeWidth={2.6} />
         </Pressable>
+      </Animated.View>
+      <Animated.View style={[styles.arrows, arrowsStyle]}>
+        {ARROWS.map((i) => (
+          <Arrow key={i} index={i} wave={wave} still={reducedMotion} />
+        ))}
       </Animated.View>
     </View>
   );
 }
 
-const useStyles = themedStyles(({ colors, radius }) => ({
-  pill: {
-    height: size.button,
-    paddingLeft: space[14],
-    paddingRight: space[18],
+type ArrowProps = { index: number; wave: SharedValue<number>; still: boolean };
+
+function Arrow({ index, wave, still }: ArrowProps) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const frame = useAnimatedStyle(() => {
+    if (still) return { opacity: STILL, transform: [{ translateX: 0 }] };
+    // Ближняя к 🎙 загорается первой
+    const p = (wave.get() + 1 - WAVE_STEP * (ARROWS.length - 1 - index)) % 1;
+    const lit = Math.max(0, 1 - Math.abs(p - WAVE_WIDTH) / WAVE_WIDTH);
+    return { opacity: DIM + (1 - DIM) * lit, transform: [{ translateX: -WAVE_SHIFT * lit }] };
+  });
+  return (
+    <Animated.View style={[index > 0 && styles.nextArrow, frame]}>
+      <Icon name="back" size={ARROW} color={colors.text} strokeWidth={2.8} />
+    </Animated.View>
+  );
+}
+
+const useStyles = themedStyles(({ colors }) => ({
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space[8],
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    backgroundColor: colors.surface,
-    overflow: 'hidden',
-    elevation: 8,
-    shadowColor: colors.shadow,
+    gap: space[10],
   },
-  round: {
+  close: {
     width: size.voiceSide,
     height: size.voiceSide,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: circle,
-    borderWidth: 1,
-    borderColor: colors.danger,
-    backgroundColor: colors.surface,
-    overflow: 'hidden',
-  },
-  fill: {
-    ...StyleSheet.absoluteFill,
     backgroundColor: colors.danger,
   },
-  // Между 🎙 и ×, не сдвигая ни ту, ни другую
-  roundArrow: {
-    position: 'absolute',
-    right: size.voiceSide + space[10],
-    top: (size.voiceSide - 18) / 2,
+  arrows: {
+    flexDirection: 'row',
     pointerEvents: 'none',
   },
-  // Цвет — явно: в темах с заливкой у стиля кнопки он может быть другим
-  label: {
-    color: colors.text,
+  // У значка по бокам пустота — сдвигаем стрелки друг к другу
+  nextArrow: {
+    marginLeft: -space[12],
   },
   pressed: {
     opacity: pressedOpacity,

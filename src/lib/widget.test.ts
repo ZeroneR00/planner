@@ -1,12 +1,16 @@
+import { removeAdded } from '@/lib/added';
 import { applyChanges } from '@/lib/changes';
 import { copy } from '@/lib/copy';
+import { parseReminderId } from '@/lib/reminders';
 import { rollover, rolloverChanges } from '@/lib/rollover';
 import type { PlannerData, Rule, Task } from '@/lib/types';
 import {
   argb,
   captureChanges,
+  captureIds,
   captureResult,
   captureWhen,
+  isRemoval,
   parseWidgetActions,
   parseWidgetCaptures,
   rawCaptureChanges,
@@ -16,6 +20,7 @@ import {
   type WidgetAction,
   type WidgetCapture,
   type WidgetDay,
+  type WidgetEntry,
 } from '@/lib/widget';
 import { palettes } from '@/theme';
 
@@ -147,16 +152,21 @@ describe('widgetDays: следующие дни', () => {
 
 describe('widgetData', () => {
   it('«Как в телефоне» — светлая День, тёмная Ночь', () => {
-    const result = widgetData(data([]), 'system', NOW);
+    const result = widgetData(data([]), { theme: 'system', quickRow: true }, NOW);
     expect(result.light.bg).toBe(argb(palettes.day.bg));
     expect(result.dark.bg).toBe(argb(palettes.night.bg));
   });
 
   it('выбранная тема — одна на обе', () => {
-    const result = widgetData(data([]), 'voice', NOW);
+    const result = widgetData(data([]), { theme: 'voice', quickRow: true }, NOW);
     expect(result.light).toEqual(result.dark);
     expect(result.light.accent).toBe(argb(palettes.voice.accent));
     expect(result.texts.title).toBe(copy.today.title);
+  });
+
+  it('строка в шторке — как в настройках', () => {
+    expect(widgetData(data([]), { theme: 'night', quickRow: true }, NOW).quickRow).toBe(true);
+    expect(widgetData(data([]), { theme: 'night', quickRow: false }, NOW).quickRow).toBe(false);
   });
 });
 
@@ -230,7 +240,16 @@ describe('запись с рабочего стола', () => {
   }
 
   function add(data: PlannerData, c: WidgetCapture): PlannerData {
-    return applyChanges(data, captureChanges(data, c, captureWhen(c), NOW, ids()));
+    return applyChanges(data, captureChanges(data, c, captureWhen(c), NOW));
+  }
+
+  // Очередь целиком, как в use-widget; плашку уже закрыли
+  function run(data: PlannerData, entries: readonly WidgetEntry[]): PlannerData {
+    return entries.reduce((next, e) => {
+      if (isRemoval(e)) return applyChanges(next, removeAdded(next, e.id) ?? {});
+      if (captureResult(e, captureWhen(e)).kind === 'added') return add(next, e);
+      return applyChanges(next, rawCaptureChanges(next, e, NOW) ?? {});
+    }, data);
   }
 
   it('день и время из текста', () => {
@@ -255,22 +274,60 @@ describe('запись с рабочего стола', () => {
   it('сказали только день — названия нет, текст ложится стикером как есть', () => {
     const c = capture('завтра');
     expect(captureResult(c, captureWhen(c))).toEqual({ kind: 'noTitle' });
-    const raw = applyChanges(empty, rawCaptureChanges(empty, c, NOW, ids()));
+    const raw = applyChanges(empty, rawCaptureChanges(empty, c, NOW) ?? {});
     expect(raw.tasks).toMatchObject([{ title: 'завтра', date: null }]);
   });
 
   it('сказали до полуночи, записали после: «завтра» — уже сегодня, «сегодня» уходит в стикеры', () => {
     const late = { date: '2026-10-17', time: '23:59' };
+    const report = capture('сегодня отчёт', { ...late, id: 'late' });
     let data = add(empty, capture('завтра врач', late));
-    data = applyChanges(data, captureChanges(data, capture('сегодня отчёт', late), captureWhen(capture('сегодня отчёт', late)), NOW, () => 'late'));
+    data = applyChanges(data, captureChanges(data, report, captureWhen(report), NOW));
     data = applyChanges(data, rolloverChanges(rollover({ ...data, now: NOW, makeId: ids() })));
     expect(data.tasks.find((t) => t.title === 'врач')?.date).toBe(TODAY);
     expect(data.tasks.find((t) => t.title === 'отчёт')).toMatchObject({ date: null, missedOn: '2026-10-17' });
+  });
+
+  it('id известны заранее и проходят в id напоминания', () => {
+    const next = captureIds('0b7c-11');
+    expect([next(), next()]).toEqual(['0b7c-11', '0b7c-11-task']);
+    const day = add(empty, capture('каждый день зарядка'));
+    expect(day.rules.map((r) => r.id)).toEqual(['c']);
+    expect(day.tasks.map((t) => [t.id, t.ruleId])).toEqual([['c-task', 'c']]);
+    expect(parseReminderId('t:0b7c-11-task:2026-10-18T15:00')?.id).toBe('0b7c-11-task');
+  });
+
+  it('«Убрать» — в той же пачке, что и запись: и дело, и повтор', () => {
+    const entries: WidgetEntry[] = [capture('купить хлеб'), { kind: 'remove', id: 'c' }];
+    expect(run(empty, entries)).toEqual(empty);
+    expect(run(empty, [capture('каждый день зарядка'), { kind: 'remove', id: 'c' }])).toEqual(empty);
+    expect(run(empty, [{ kind: 'remove', id: 'нет такой' }])).toEqual(empty);
+  });
+
+  it('«Вернуть» после «Убрать» — то же дело', () => {
+    const c = capture('завтра врач');
+    expect(run(empty, [c, { kind: 'remove', id: 'c' }, c])).toEqual(run(empty, [c]));
+  });
+
+  it('«Изменить» — новое вместо прежнего, даже если было повтором', () => {
+    const entries = [capture('каждый день зарядка'), capture('завтра зарядка', { id: 'd', replaces: 'c' })];
+    const result = run(empty, entries);
+    expect(result.rules).toEqual([]);
+    expect(result.tasks).toMatchObject([{ id: 'd', title: 'зарядка', date: TOMORROW }]);
+  });
+
+  it('«Изменить» без названия — прежнее цело, лишнего стикера нет', () => {
+    const before = run(empty, [capture('купить хлеб')]);
+    expect(run(before, [capture('завтра', { id: 'd', replaces: 'c' })])).toEqual(before);
   });
 
   it('очередь: битый JSON, пустой текст и неверные записи — пропускаем', () => {
     const good = capture('хлеб');
     expect(parseWidgetCaptures(JSON.stringify([good, { ...good, text: ' ' }, { id: 1 }, null]))).toEqual([good]);
     expect(parseWidgetCaptures('{')).toEqual([]);
+    const edit = capture('хлеб', { replaces: 'b' });
+    const queue = [edit, { kind: 'remove', id: 'c' }];
+    const broken = [{ ...good, replaces: 1 }, { kind: 'remove' }, { ...good, kind: 'другое' }];
+    expect(parseWidgetCaptures(JSON.stringify([...queue, ...broken]))).toEqual(queue);
   });
 });

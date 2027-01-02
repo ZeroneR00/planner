@@ -63,6 +63,7 @@ describe('micLevel', () => {
 describe('подсказки', () => {
   it('тексты — из copy.voice', () => {
     expect(voiceHint('notHeard')).toEqual({ accent: false, parts: [{ text: copy.voice.notHeard }] });
-    expect(listeningHint.parts[0]?.text).toBe(copy.voice.listening);
+    expect(listeningHint(false).parts[0]?.text).toBe(copy.voice.listening);
+    expect(listeningHint(true).parts[0]?.text).toBe(copy.voice.holding);
   });
 });

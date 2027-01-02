@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -97,6 +98,7 @@ internal class PanelTexts private constructor(private val json: JSONObject?, pri
   val mic = pick("mic", R.string.jarvis_capture_mic)
   val add = pick("add", R.string.jarvis_capture_add)
   val listening = pick("listening", R.string.jarvis_capture_listening)
+  val stop = pick("stop", R.string.jarvis_capture_stop)
   val cancel = pick("cancel", R.string.jarvis_capture_cancel)
   val send = pick("send", R.string.jarvis_capture_send)
   val placeholder = pick("placeholder", R.string.jarvis_capture_placeholder)
@@ -107,6 +109,11 @@ internal class PanelTexts private constructor(private val json: JSONObject?, pri
   val noAccess = pick("noAccess", R.string.jarvis_capture_no_access)
   val offline = pick("offline", R.string.jarvis_capture_offline)
   val failed = pick("failed", R.string.jarvis_capture_failed)
+  val edit = pick("edit", R.string.jarvis_capture_edit)
+  val remove = pick("remove", R.string.jarvis_capture_remove)
+  val removed = pick("removed", R.string.jarvis_capture_removed)
+  val back = pick("back", R.string.jarvis_capture_back)
+  val close = pick("close", R.string.jarvis_capture_close)
 
   private fun pick(key: String, fallback: Int): String =
     json?.optString(key).orEmpty().ifEmpty { context.getString(fallback) }
@@ -123,10 +130,49 @@ internal class PanelTexts private constructor(private val json: JSONObject?, pri
   }
 }
 
+/** Тексты строки в шторке: {n} — сколько дел, {t} — время. */
+internal data class RowTexts(
+  val one: String,
+  val few: String,
+  val many: String,
+  val next: String,
+  val empty: String,
+  val hide: String,
+) {
+  /** «Сегодня 3 дела»; 11–14 — всегда many, как plural в src/lib/copy.ts. */
+  fun count(n: Int): String {
+    val form = when {
+      n % 100 in 11..14 -> many
+      n % 10 == 1 -> one
+      n % 10 in 2..4 -> few
+      else -> many
+    }
+    return form.replace("{n}", n.toString())
+  }
+
+  companion object {
+    fun from(o: JSONObject) = RowTexts(
+      one = o.getString("rowOne"),
+      few = o.getString("rowFew"),
+      many = o.getString("rowMany"),
+      next = o.getString("rowNext"),
+      empty = o.getString("rowEmpty"),
+      hide = o.getString("rowHide"),
+    )
+  }
+}
+
 internal data class Row(val ref: String, val title: String, val time: String?, val repeat: Boolean, val done: Boolean) {
   /** «↻ 18:00», «↻», «18:00» или null. */
   val meta: String?
     get() = listOfNotNull(if (repeat) "↻" else null, time).joinToString(" ").ifEmpty { null }
+
+  /** Минуты от начала дня; null — без времени. */
+  val minutes: Int?
+    get() {
+      val (hour, minute) = time?.split(":")?.takeIf { it.size == 2 } ?: return null
+      return (hour.toIntOrNull() ?: return null) * 60 + (minute.toIntOrNull() ?: return null)
+    }
 
   companion object {
     fun from(o: JSONObject) = Row(
@@ -139,9 +185,20 @@ internal data class Row(val ref: String, val title: String, val time: String?, v
   }
 }
 
-internal data class Day(val date: String, val header: String, val rows: List<Row>)
+internal data class Day(val date: String, val header: String, val rows: List<Row>) {
+  /** Ближайшее несделанное дело, время которого ещё не наступило. */
+  fun next(nowMinutes: Int): Row? =
+    rows.filter { row -> !row.done && row.minutes.let { it != null && it > nowMinutes } }.minByOrNull { it.minutes ?: 0 }
+}
 
-internal class Snapshot(val light: Colors, val dark: Colors, val texts: Texts, private val days: List<Day>) {
+internal class Snapshot(
+  val light: Colors,
+  val dark: Colors,
+  val texts: Texts,
+  /** Строка в шторке; null — выключена в «Настройках» или снимок от версии до 1.4. */
+  val row: RowTexts?,
+  private val days: List<Day>,
+) {
   /**
    * День date с отметками из очереди поверх: JS их ещё не записал, а галочка уже должна быть видна
    * и не «мигать» обратно при новом снимке. null — такого дня в снимке нет.
@@ -172,6 +229,9 @@ internal object WidgetModel {
     }
   }
 
+  /** Сейчас в минутах от начала дня. */
+  fun nowMinutes(): Int = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
+
   /** Сегодня по часам телефона, как today() в src/lib/dates.ts. */
   fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
@@ -181,6 +241,7 @@ internal object WidgetModel {
       light = Colors.from(o.getJSONObject("light")),
       dark = Colors.from(o.getJSONObject("dark")),
       texts = Texts.from(o.getJSONObject("texts")),
+      row = if (o.optBoolean("quickRow", false)) RowTexts.from(o.getJSONObject("texts")) else null,
       days = (0 until days.length()).map { i ->
         val day = days.getJSONObject(i)
         val rows = day.getJSONArray("rows")

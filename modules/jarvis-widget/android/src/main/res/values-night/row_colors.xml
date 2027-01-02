@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Строка в шторке, когда телефон тёмный: палитра «Ночь» -->
+<resources>
+  <color name="jarvis_row_text">#ECEDEF</color>
+  <color name="jarvis_row_secondary">#9BA0A8</color>
+  <color name="jarvis_row_accent">#C6F36B</color>
+  <color name="jarvis_row_mark">#111316</color>
+  <color name="jarvis_row_ring">#5F656E</color>
+</resources>

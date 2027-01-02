@@ -48,7 +48,7 @@ AppRegistry.registerHeadlessTask(WIDGET_TASK, () => async () => {
     const result = runWidgetActions(db, { today: today(), now: nowIso(), makeId });
     if (result === null) return;
     const settings = loadSettings(db);
-    pushWidget(result.data, settings.theme);
+    pushWidget(result.data, settings);
     emitWidgetChanged();
     if (__DEV__) console.log(`[виджет] записано в базу за ${Date.now() - started} мс`);
     // Отметили дело со временем — его напоминание не придёт; записали новое — встанет.

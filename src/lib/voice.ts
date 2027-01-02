@@ -45,7 +45,10 @@ export function voiceHint(error: VoiceError): Hint {
   return { accent: false, parts: [{ text: copy.voice[error] }] };
 }
 
-export const listeningHint: Hint = { accent: false, parts: [{ text: copy.voice.listening }] };
+/** Строка над полем, пока слушает: держат 🎙 — как закончить и отменить, без рук — что можно не держать. */
+export function listeningHint(held: boolean): Hint {
+  return { accent: false, parts: [{ text: held ? copy.voice.holding : copy.voice.listening }] };
+}
 
 // Громкость приходит от −2 до 10
 const LEVEL_MIN = -2;

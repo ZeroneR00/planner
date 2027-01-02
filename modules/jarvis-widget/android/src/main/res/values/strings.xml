@@ -17,7 +17,8 @@
   <string name="jarvis_capture_mic">Надиктовать голосом</string>
   <string name="jarvis_capture_add">Записать текстом</string>
   <string name="jarvis_capture_listening">Слушаю… Тап по экрану — закончить</string>
-  <string name="jarvis_capture_cancel">Отменить</string>
+  <string name="jarvis_capture_stop">Закончить диктовку</string>
+  <string name="jarvis_capture_cancel">Отменить диктовку</string>
   <string name="jarvis_capture_send">Добавить</string>
   <string name="jarvis_capture_placeholder">Запиши мысль — разберёшь потом</string>
   <string name="jarvis_capture_saving">Записываю…</string>
@@ -27,6 +28,14 @@
   <string name="jarvis_capture_no_access">Нет доступа к микрофону</string>
   <string name="jarvis_capture_offline">Без интернета голос не распознался</string>
   <string name="jarvis_capture_failed">Не получилось распознать голос</string>
+  <string name="jarvis_capture_edit">Изменить</string>
+  <string name="jarvis_capture_remove">Убрать</string>
+  <string name="jarvis_capture_removed">Убрано</string>
+  <string name="jarvis_capture_back">Вернуть</string>
+  <string name="jarvis_capture_close">Закрыть</string>
+
+  <!-- Строка в шторке: имя категории в настройках уведомлений телефона -->
+  <string name="jarvis_quick_row_channel">Быстрая запись</string>
 
   <!-- Образцы для списка виджетов -->
   <string name="jarvis_widget_sample_header">Сегодня · ср, 23 декабря</string>

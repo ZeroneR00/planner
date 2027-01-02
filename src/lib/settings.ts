@@ -4,13 +4,20 @@ import { isThemeChoice, type ThemeChoice } from '@/lib/theme-choice';
 import { DEFAULT_SOUND, isSoundChoice, type SoundChoice } from '@/lib/sounds';
 import { DEFAULT_VOICE, isVoiceChoice, type VoiceChoice } from '@/lib/voices';
 
-export type Settings = { voiceReplies: boolean; voice: VoiceChoice; theme: ThemeChoice; sound: SoundChoice };
+export type Settings = {
+  voiceReplies: boolean;
+  voice: VoiceChoice;
+  theme: ThemeChoice;
+  sound: SoundChoice;
+  quickRow: boolean; // «Запись из шторки»
+};
 
 export const DEFAULT_SETTINGS: Settings = {
   voiceReplies: true,
   voice: DEFAULT_VOICE,
   theme: 'system',
   sound: DEFAULT_SOUND,
+  quickRow: true,
 };
 
 export type SettingRow = { key: string; value: string };
@@ -20,6 +27,7 @@ const KEYS: Record<keyof Settings, string> = {
   voice: 'voice',
   theme: 'theme',
   sound: 'reminder_sound',
+  quickRow: 'quick_row',
 };
 
 function parseFlag(value: string): boolean | null {
@@ -41,6 +49,9 @@ export function settingsFromRows(rows: readonly SettingRow[]): Settings {
       if (isThemeChoice(row.value)) settings.theme = row.value;
     } else if (row.key === KEYS.sound) {
       if (isSoundChoice(row.value)) settings.sound = row.value;
+    } else if (row.key === KEYS.quickRow) {
+      const flag = parseFlag(row.value);
+      if (flag !== null) settings.quickRow = flag;
     }
   }
   return settings;
@@ -55,5 +66,6 @@ export function settingsToRows(patch: Partial<Settings>): SettingRow[] {
   if (patch.voice !== undefined) rows.push({ key: KEYS.voice, value: patch.voice });
   if (patch.theme !== undefined) rows.push({ key: KEYS.theme, value: patch.theme });
   if (patch.sound !== undefined) rows.push({ key: KEYS.sound, value: patch.sound });
+  if (patch.quickRow !== undefined) rows.push({ key: KEYS.quickRow, value: patch.quickRow ? '1' : '0' });
   return rows;
 }

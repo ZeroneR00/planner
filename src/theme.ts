@@ -22,7 +22,7 @@ export type Palette = {
   onAccent: string;
   warning: string;
   danger: string;
-  listeningRing: string; // пульсирующий ореол микрофона: danger 35 %
+  listeningRing: string; // пульсирующий ореол микрофона: accent 35 %
 
   control: string; // серая стрелка, рамка в календаре
   disabled: string; // прошедшие часы и дни
@@ -79,7 +79,7 @@ const night: Palette = {
   onAccent: '#111316',
   warning: '#FDBA74',
   danger: '#F87171',
-  listeningRing: '#F8717159',
+  listeningRing: '#C6F36B59',
 
   control: '#5F656E',
   disabled: '#4A4F57',
@@ -143,7 +143,7 @@ const day: Palette = {
   onAccent: '#FFFFFF',
   warning: '#B45309',
   danger: '#DC2626',
-  listeningRing: '#DC262659',
+  listeningRing: '#3355FF59',
 
   control: '#A3A9B2',
   disabled: '#B8BDC5',
@@ -198,7 +198,7 @@ const voice: Palette = {
   onAccent: '#070A10',
   warning: '#FDBA74',
   danger: '#F87171',
-  listeningRing: '#F8717159',
+  listeningRing: '#5EE6FF59',
 
   control: '#4A5668',
   disabled: '#2E3846',
@@ -254,7 +254,7 @@ const stickers: Palette = {
   onAccent: '#FFFFFF',
   warning: '#8A2C0D',
   danger: '#DC2626',
-  listeningRing: '#DC262659',
+  listeningRing: '#1A1A1859',
 
   control: '#8F8F89',
   disabled: '#B8B8B2',

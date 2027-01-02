@@ -16,14 +16,18 @@ import Animated, {
 import { Icon } from '@/components/icon';
 import { themedStyles, useTheme } from '@/hooks/use-theme';
 import { copy } from '@/lib/copy';
-import { circle, pressedOpacity, size } from '@/theme';
+import { releaseAction } from '@/lib/mic-gesture';
+import { circle, pressedOpacity, size, touch } from '@/theme';
 
 type Props = {
   listening: boolean;
+  held: boolean; // держат: отпустит — запишется; иначе на кнопке ✓
   level: SharedValue<number>;
-  onPress: () => void;
-  onCancel: () => void; // смахнули в сторону отмены
-  drag: SharedValue<number>; // на сколько dp смахнули — по нему краснеет «Отменить»
+  onPress: () => void; // начать или закончить
+  onHold: (on: boolean) => void; // палец лёг и начал запись / отпустил, а запись идёт дальше
+  onRelease: () => void; // держал и отпустил или нажал ✓ — записать
+  onCancel: () => void; // смахнули к ✕
+  drag: SharedValue<number>; // на сколько dp смахнули влево — по нему растёт ✕
   big?: boolean; // «Голос»: большая по центру нижней панели, а не «в воздухе»
 };
 
@@ -53,43 +57,57 @@ const WAVES = [
 /**
  * Кнопка диктовки «в воздухе» (в «Голосе» — большая по центру нижней панели).
  * Ждёт — цвета акцента, от неё мерно расходятся и тают три кольца.
- * Слушает — вырастает, краснеет, сама кнопка и ореол пульсируют в такт голосу.
- * Не отрывая палец (или коснувшись снова), смахнул к «Отменить» — влево, в «Голосе» вправо — запись отменена.
+ * Слушает — вырастает, сама кнопка и ореол пульсируют в такт голосу.
+ * Держат — 🎙: отпустил — записано. Коротко нажали — пишет без рук, и на кнопке ✓: нажал — записано.
+ * Держа, смахнул влево к ✕ — запись отменена. Без рук смахивать нечего: там ✕ и ✓ — обычные кнопки.
  */
-export function MicButton({ listening, level, onPress, onCancel, drag, big = false }: Props) {
+export function MicButton({
+  listening,
+  held,
+  level,
+  onPress,
+  onHold,
+  onRelease,
+  onCancel,
+  drag,
+  big = false,
+}: Props) {
   const { colors } = useTheme();
   const styles = useStyles();
   const reach = big ? WAVE_REACH : WAVE_REACH_FLOATING;
   const reducedMotion = useReducedMotion();
   const grow = useSharedValue(listening ? 1 : 0); // 0 — ждёт, 1 — слушает
   const wave = useSharedValue(0); // 0…1 по кругу
-  // Запись — с касания, держать не надо. Читалка экрана касания не шлёт, только «нажатие» —
-  // поэтому onPress срабатывает, только если касания не было, иначе отпускание пальца остановило бы запись
+  // Всё решают касания: палец может съехать с кнопки, и «нажатия» тогда не будет. А читалка экрана касаний
+  // не шлёт, только «нажатие», — поэтому onPress срабатывает, только если касания не было
   const touched = useRef(false);
-  // Касание, когда уже слушает, — закончить, но только на отпускании: иначе смахнуть было бы поздно
-  const started = useRef(false);
-  const swiped = useRef(false);
-  const originX = useRef(0);
-  const side = big ? 1 : -1;
-  const pressIn = () => {
-    touched.current = true;
-    started.current = !listening;
-    if (!listening) onPress();
-  };
+  const startedNow = useRef(false); // запись начало это касание
+  const startedAt = useRef(0);
+  const swiped = useRef(false); // смахнули к ✕ или увели палец с ✓
+  const origin = useRef({ x: 0, y: 0 });
   const press = () => {
     if (!touched.current) onPress();
-    // Пока держали, запись могла закончиться сама — тогда отпускание не должно начать новую
-    else if (!started.current && !swiped.current && listening) onPress();
     touched.current = false;
   };
 
   const touchStart = (e: GestureResponderEvent) => {
-    originX.current = e.nativeEvent.pageX;
+    touched.current = true;
+    startedNow.current = !listening;
+    startedAt.current = Date.now();
+    origin.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
     swiped.current = false;
+    if (listening) return;
+    onPress();
+    onHold(true);
   };
   const touchMove = (e: GestureResponderEvent) => {
     if (!listening || swiped.current) return;
-    const moved = side * (e.nativeEvent.pageX - originX.current);
+    const moved = origin.current.x - e.nativeEvent.pageX;
+    // ✓ — обычная кнопка: увёл палец — передумал нажимать, запись идёт дальше
+    if (!startedNow.current) {
+      if (Math.hypot(moved, origin.current.y - e.nativeEvent.pageY) > touch) swiped.current = true;
+      return;
+    }
     if (moved >= size.swipeCancel) {
       swiped.current = true;
       drag.set(withTiming(0, { duration: RETURN_MS }));
@@ -100,6 +118,20 @@ export function MicButton({ listening, level, onPress, onCancel, drag, big = fal
   };
   const touchEnd = () => {
     drag.set(withTiming(0, { duration: RETURN_MS }));
+    const action = releaseAction({
+      startedNow: startedNow.current,
+      heldMs: Date.now() - startedAt.current,
+      swiped: swiped.current,
+      listening,
+    });
+    if (action === 'finish') onRelease();
+    // Отпустил раньше, чем запись успела начаться, — начнётся уже без рук
+    else if (startedNow.current) onHold(false);
+  };
+  // Касание забрала система — например, вопросом о разрешении: человек ничего не закончил, пишем без рук
+  const touchCancel = () => {
+    drag.set(withTiming(0, { duration: RETURN_MS }));
+    if (startedNow.current) onHold(false);
   };
 
   // Запись закончилась сама, пока палец тянул кнопку, — вернуть на место
@@ -127,7 +159,7 @@ export function MicButton({ listening, level, onPress, onCancel, drag, big = fal
     const from = big ? size.voiceBig : size.voice;
     const to = big ? size.voiceBigListening : size.voiceListening;
     const d = from + (to - from) * grow.get();
-    return { width: d, height: d, transform: [{ translateX: side * drag.get() }] };
+    return { width: d, height: d, transform: [{ translateX: -drag.get() }] };
   });
   // withTiming — снаружи: это анимация, а не число, и «1 + k * withTiming(…)» даёт NaN — кнопка пропадает
   const pulseStyle = useAnimatedStyle(() => ({
@@ -152,8 +184,8 @@ export function MicButton({ listening, level, onPress, onCancel, drag, big = fal
       onTouchStart={touchStart}
       onTouchMove={touchMove}
       onTouchEnd={touchEnd}
-      onTouchCancel={touchEnd}
-      style={sizeStyle}
+      onTouchCancel={touchCancel}
+      style={[styles.above, sizeStyle]}
     >
       {listening ? (
         <Animated.View style={[styles.pulse, pulseStyle]} />
@@ -164,7 +196,6 @@ export function MicButton({ listening, level, onPress, onCancel, drag, big = fal
       )}
       <Animated.View style={[StyleSheet.absoluteFill, bodyStyle]}>
         <Pressable
-          onPressIn={pressIn}
           onPress={press}
           accessibilityRole="button"
           accessibilityLabel={listening ? copy.voice.stop : copy.voice.start}
@@ -172,15 +203,14 @@ export function MicButton({ listening, level, onPress, onCancel, drag, big = fal
           style={({ pressed }) => [
             styles.button,
             !listening && (big ? styles.glowBig : styles.glow),
-            listening && styles.listening,
             pressed && styles.pressed,
           ]}
         >
           <Icon
-            name="mic"
+            name={listening && !held ? 'check' : 'mic'}
             size={big ? (listening ? 34 : 30) : listening ? 30 : 24}
             color={colors.mark}
-            strokeWidth={2.2}
+            strokeWidth={listening && !held ? 2.8 : 2.2}
           />
         </Pressable>
       </Animated.View>
@@ -210,6 +240,10 @@ function Wave({ wave, phase, reach, still }: WaveProps) {
 }
 
 const useStyles = themedStyles(({ colors, details }) => ({
+  // Смахивают — кнопка едет поверх стрелок и ✕; elevation — у самой кнопки внутри, без тени от прямоугольника
+  above: {
+    zIndex: 1,
+  },
   wave: {
     ...StyleSheet.absoluteFill,
     borderRadius: circle,
@@ -233,9 +267,6 @@ const useStyles = themedStyles(({ colors, details }) => ({
   },
   glow: details.glow === null ? {} : { boxShadow: `0 0 30px ${details.glow}` },
   glowBig: details.glow === null ? {} : { boxShadow: `0 0 36px ${details.glow}` },
-  listening: {
-    backgroundColor: colors.danger,
-  },
   pressed: {
     opacity: pressedOpacity,
   },

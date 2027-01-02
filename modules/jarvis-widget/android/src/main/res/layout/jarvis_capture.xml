@@ -40,15 +40,6 @@
       android:textSize="20sp"
       android:visibility="gone" />
 
-    <TextView
-      android:id="@+id/jc_note"
-      android:layout_width="match_parent"
-      android:layout_height="wrap_content"
-      android:layout_marginTop="4dp"
-      android:fontFamily="@font/jarvis_widget_golos_regular"
-      android:textSize="15sp"
-      android:visibility="gone" />
-
     <EditText
       android:id="@+id/jc_input"
       android:layout_width="match_parent"
@@ -67,14 +58,29 @@
       android:gravity="center_vertical"
       android:orientation="horizontal">
 
-      <TextView
+      <!-- Красная ✕ слева, как у 🎙 в приложении. Поле слева у неё своё — сдвигаем к тексту -->
+      <FrameLayout
         android:id="@+id/jc_cancel"
-        android:layout_width="wrap_content"
-        android:layout_height="48dp"
-        android:fontFamily="@font/jarvis_widget_golos_semibold"
-        android:gravity="center_vertical"
-        android:paddingEnd="16dp"
-        android:textSize="16sp" />
+        android:layout_width="64dp"
+        android:layout_height="64dp"
+        android:layout_marginStart="-8dp">
+
+        <ImageView
+          android:id="@+id/jc_cancel_fill"
+          android:layout_width="48dp"
+          android:layout_height="48dp"
+          android:layout_gravity="center"
+          android:importantForAccessibility="no"
+          android:src="@drawable/jarvis_widget_circle" />
+
+        <ImageView
+          android:id="@+id/jc_cancel_icon"
+          android:layout_width="22dp"
+          android:layout_height="22dp"
+          android:layout_gravity="center"
+          android:importantForAccessibility="no"
+          android:src="@drawable/jarvis_widget_close" />
+      </FrameLayout>
 
       <Space
         android:layout_width="0dp"
@@ -101,6 +107,92 @@
           android:layout_gravity="center"
           android:importantForAccessibility="no" />
       </FrameLayout>
+    </LinearLayout>
+  </LinearLayout>
+
+  <!-- Окошко после записи: «✓ Записал», что и на когда -->
+  <LinearLayout
+    android:id="@+id/jc_card"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom"
+    android:layout_margin="12dp"
+    android:background="@drawable/jarvis_capture_panel"
+    android:clickable="true"
+    android:elevation="6dp"
+    android:focusable="false"
+    android:orientation="vertical"
+    android:paddingStart="20dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="6dp"
+    android:visibility="gone">
+
+    <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="48dp"
+      android:gravity="center_vertical"
+      android:orientation="horizontal">
+
+      <TextView
+        android:id="@+id/jc_card_head"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:accessibilityLiveRegion="polite"
+        android:fontFamily="@font/jarvis_widget_golos_semibold"
+        android:textSize="22sp" />
+
+      <ImageView
+        android:id="@+id/jc_card_close"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:scaleType="center"
+        android:src="@drawable/jarvis_widget_close" />
+    </LinearLayout>
+
+    <TextView
+      android:id="@+id/jc_card_title"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginEnd="12dp"
+      android:ellipsize="end"
+      android:fontFamily="@font/jarvis_widget_golos_semibold"
+      android:maxLines="2"
+      android:textSize="18sp" />
+
+    <TextView
+      android:id="@+id/jc_card_when"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
+      android:layout_marginEnd="12dp"
+      android:fontFamily="@font/jarvis_widget_golos_regular"
+      android:textSize="16sp" />
+
+    <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="48dp"
+      android:orientation="horizontal">
+
+      <TextView
+        android:id="@+id/jc_card_edit"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_marginEnd="28dp"
+        android:fontFamily="@font/jarvis_widget_golos_semibold"
+        android:gravity="center_vertical"
+        android:minWidth="48dp"
+        android:textSize="16sp" />
+
+      <TextView
+        android:id="@+id/jc_card_remove"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:fontFamily="@font/jarvis_widget_golos_semibold"
+        android:gravity="center_vertical"
+        android:minWidth="48dp"
+        android:textSize="16sp" />
     </LinearLayout>
   </LinearLayout>
 </FrameLayout>

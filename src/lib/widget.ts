@@ -1,3 +1,4 @@
+import { removeAdded } from '@/lib/added';
 import { applyChanges, type Changes } from '@/lib/changes';
 import { editText, emptyDraft, resolveWhen, type When } from '@/lib/composer';
 import { copy } from '@/lib/copy';
@@ -5,8 +6,9 @@ import { addDays, formatDayWeekday, formatTime } from '@/lib/dates';
 import { shownTitle } from '@/lib/photo';
 import { rollover, rolloverChanges } from '@/lib/rollover';
 import { spokenWhen } from '@/lib/reply';
+import type { Settings } from '@/lib/settings';
 import { addTask, toggleDone } from '@/lib/task-actions';
-import { resolveTheme, type ThemeChoice } from '@/lib/theme-choice';
+import { resolveTheme } from '@/lib/theme-choice';
 import { todayView } from '@/lib/today-view';
 import type { PlannerData, Task } from '@/lib/types';
 import { palettes, type Palette } from '@/theme';
@@ -41,7 +43,7 @@ export type WidgetColors = {
   nowEyebrow: number; // «• СЕЙЧАС»
   nowDone: number; // большой кружок в «Сейчас»
   surface: number; // плашка записи
-  danger: number; // 🎙 на ней, пока слушает
+  danger: number; // ✕ на ней
 };
 
 /** {n} подставляет виджет. */
@@ -57,6 +59,7 @@ export type WidgetTexts = {
   mic: string;
   add: string;
   listening: string;
+  stop: string;
   cancel: string;
   send: string;
   placeholder: string;
@@ -67,10 +70,29 @@ export type WidgetTexts = {
   noAccess: string;
   offline: string;
   failed: string;
+  // Окошко после записи
+  edit: string;
+  remove: string;
+  removed: string;
+  back: string;
+  close: string;
+  // Строка в шторке
+  rowOne: string;
+  rowFew: string;
+  rowMany: string;
+  rowNext: string;
+  rowEmpty: string;
+  rowHide: string;
 };
 
-/** light / dark — для «Как в телефоне»; у выбранной темы они одинаковые. */
-export type WidgetData = { light: WidgetColors; dark: WidgetColors; texts: WidgetTexts; days: WidgetDay[] };
+/** light / dark — для «Как в телефоне»; у выбранной темы они одинаковые. quickRow — показывать ли строку в шторке. */
+export type WidgetData = {
+  light: WidgetColors;
+  dark: WidgetColors;
+  texts: WidgetTexts;
+  days: WidgetDay[];
+  quickRow: boolean;
+};
 
 /** Тап по кружку: done — каким дело должно стать (не «переключить»: двойной тап не путает). at — мс. */
 export type WidgetAction = { ref: string; date: string; done: boolean; at: number };
@@ -86,16 +108,28 @@ const TEXTS: WidgetTexts = {
   mic: copy.voice.start,
   add: copy.widget.add,
   listening: copy.voice.listening,
-  cancel: copy.voice.cancel,
+  stop: copy.voice.stop,
+  cancel: copy.voice.cancelLabel,
   send: copy.composer.send,
   placeholder: copy.composer.placeholder,
   saving: copy.widget.saving,
-  saved: copy.widget.saved,
+  saved: copy.added.saved,
   noTitle: copy.reply.noTitle,
   notHeard: copy.voice.notHeard,
   noAccess: copy.voice.noAccess,
   offline: copy.voice.offline,
   failed: copy.voice.failed,
+  edit: copy.added.edit,
+  remove: copy.added.remove,
+  removed: copy.added.removed,
+  back: copy.undo.back,
+  close: copy.added.close,
+  rowOne: copy.widget.rowOne,
+  rowFew: copy.widget.rowFew,
+  rowMany: copy.widget.rowMany,
+  rowNext: copy.widget.rowNext,
+  rowEmpty: copy.widget.rowEmpty,
+  rowHide: copy.widget.rowHide,
 };
 
 /** '#RRGGBB' или '#RRGGBBAA' → знаковый 32-битный ARGB. */
@@ -157,12 +191,17 @@ export function widgetDays(data: PlannerData, now: string, count = WIDGET_DAYS):
   });
 }
 
-export function widgetData(data: PlannerData, choice: ThemeChoice, now: string): WidgetData {
+export function widgetData(
+  data: PlannerData,
+  settings: Pick<Settings, 'theme' | 'quickRow'>,
+  now: string,
+): WidgetData {
   return {
-    light: widgetColors(palettes[resolveTheme(choice, 'light')]),
-    dark: widgetColors(palettes[resolveTheme(choice, 'dark')]),
+    light: widgetColors(palettes[resolveTheme(settings.theme, 'light')]),
+    dark: widgetColors(palettes[resolveTheme(settings.theme, 'dark')]),
     texts: TEXTS,
     days: widgetDays(data, now),
+    quickRow: settings.quickRow,
   };
 }
 
@@ -193,8 +232,34 @@ function isWidgetAction(value: unknown): value is WidgetAction {
 /**
  * Запись с рабочего стола: что сказали или напечатали на плашке. date и time — когда это было:
  * «завтра» считается от них, даже если до базы дошло на следующий день.
+ * replaces — «Изменить» в окошке: id прежней записи, её убираем, только когда записали новую.
  */
-export type WidgetCapture = { id: string; text: string; spoken: boolean; date: string; time: string };
+export type WidgetCapture = {
+  id: string;
+  text: string;
+  spoken: boolean;
+  date: string;
+  time: string;
+  replaces?: string;
+};
+
+/** «Убрать» в окошке: id записи. Идёт в той же очереди, поэтому всегда после самой записи. */
+export type WidgetRemoval = { kind: 'remove'; id: string };
+
+export type WidgetEntry = WidgetCapture | WidgetRemoval;
+
+export function isRemoval(entry: WidgetEntry): entry is WidgetRemoval {
+  return 'kind' in entry;
+}
+
+/**
+ * Id дела известны заранее: плашка просит убрать запись, даже если JS её ещё не разобрал.
+ * Первый — у самой записи (задачи или правила), второй — у экземпляра повтора на сегодня.
+ */
+export function captureIds(id: string): () => string {
+  let n = 0;
+  return () => (n++ === 0 ? id : `${id}-task`);
+}
 
 /** Что показать на плашке. noTitle — сказали только «завтра»: плашка даёт дописать. */
 export type CaptureResult = { kind: 'added'; title: string; when: string } | { kind: 'noTitle' };
@@ -209,33 +274,38 @@ export function captureResult(c: WidgetCapture, when: When): CaptureResult {
   return { kind: 'added', title: when.title, when: spokenWhen(when, c.date) };
 }
 
-/** Новое дело в дне, когда его записали: если день уже прошёл, дальше решит смена дня. */
-export function captureChanges(
-  data: PlannerData,
-  c: WidgetCapture,
-  when: When,
-  now: string,
-  makeId: () => string,
-): Changes {
-  return addTask({ ...data, today: c.date }, when, now, makeId);
+/**
+ * Новое дело в дне, когда его записали: если день уже прошёл, дальше решит смена дня.
+ * «Изменить» — прежнее уходит в тех же Changes: двух дел не бывает ни на миг.
+ */
+export function captureChanges(data: PlannerData, c: WidgetCapture, when: When, now: string): Changes {
+  const removed = c.replaces === undefined ? null : removeAdded(data, c.replaces);
+  const rest = removed === null ? data : applyChanges(data, removed);
+  return { ...removed, ...addTask({ ...rest, today: c.date }, when, now, captureIds(c.id)) };
 }
 
-/** Названия нет, а дописать некому — плашку закрыли: текст стикером как есть, мысль не теряется. */
-export function rawCaptureChanges(data: PlannerData, c: WidgetCapture, now: string, makeId: () => string): Changes {
+/**
+ * Названия нет, а дописать некому — плашку закрыли: текст стикером как есть, мысль не теряется.
+ * null — это была правка: прежняя запись цела, добавлять нечего.
+ */
+export function rawCaptureChanges(data: PlannerData, c: WidgetCapture, now: string): Changes | null {
+  if (c.replaces !== undefined) return null;
   const when: When = { title: c.text.trim(), date: null, repeat: null, time: null, fromText: false };
-  return addTask(data, when, now, makeId);
+  return addTask(data, when, now, captureIds(c.id));
 }
 
-function isWidgetCapture(value: unknown): value is WidgetCapture {
+function isWidgetEntry(value: unknown): value is WidgetEntry {
   if (typeof value !== 'object' || value === null) return false;
   const c = value as Record<string, unknown>;
+  if (typeof c.id !== 'string') return false;
+  if ('kind' in c) return c.kind === 'remove';
   return (
-    typeof c.id === 'string' &&
     typeof c.text === 'string' &&
     c.text.trim() !== '' &&
     typeof c.spoken === 'boolean' &&
     typeof c.date === 'string' &&
-    typeof c.time === 'string'
+    typeof c.time === 'string' &&
+    (c.replaces === undefined || typeof c.replaces === 'string')
   );
 }
 
@@ -254,7 +324,7 @@ export function parseWidgetActions(json: string): WidgetAction[] {
   return parseList(json, isWidgetAction);
 }
 
-/** Очередь записей с рабочего стола. */
-export function parseWidgetCaptures(json: string): WidgetCapture[] {
-  return parseList(json, isWidgetCapture);
+/** Очередь записей с рабочего стола и «Убрать» к ним — по порядку. */
+export function parseWidgetCaptures(json: string): WidgetEntry[] {
+  return parseList(json, isWidgetEntry);
 }

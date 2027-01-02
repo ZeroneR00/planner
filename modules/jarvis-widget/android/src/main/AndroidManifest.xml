@@ -55,13 +55,16 @@
       android:taskAffinity=""
       android:theme="@style/JarvisCapture"
       android:windowSoftInputMode="adjustResize" />
-    <!-- Кружок, полночь, перевод часов -->
+    <!-- Кружок, ✕ строки в шторке, полночь, перевод часов; после перезагрузки и обновления строку ставим заново.
+         Разрешение RECEIVE_BOOT_COMPLETED уже даёт expo-notifications -->
     <receiver
       android:name="expo.modules.jarviswidget.WidgetActionReceiver"
       android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.TIME_SET" />
         <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
       </intent-filter>
     </receiver>
     <!-- Запись отметок в базу: JS без интерфейса, не задерживая следующие нажатия -->

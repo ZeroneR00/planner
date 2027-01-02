@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Строка в шторке: фон там даёт телефон, поэтому цвета — по его теме, а не по теме Джарвиса. Светлая — «День» -->
+<resources>
+  <color name="jarvis_row_text">#14161A</color>
+  <color name="jarvis_row_secondary">#5C636D</color>
+  <color name="jarvis_row_accent">#3355FF</color>
+  <color name="jarvis_row_mark">#FFFFFF</color>
+  <color name="jarvis_row_ring">#8A909A</color>
+</resources>

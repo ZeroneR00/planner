@@ -11,7 +11,7 @@ import { circle, pressedOpacity, size, space } from '@/theme';
 
 type Props = { composer: Composer; onType: () => void };
 
-/** Тема «Голос»: внизу вместо поля — «Аа» слева, большая 🎙 по центру, 📷 справа; пока слушает, вместо 📷 — × «Отменить», к ней 🎙 можно смахнуть. */
+/** Тема «Голос»: внизу вместо поля — «Аа» слева, большая 🎙 по центру, 📷 справа; пока слушает, вместо «Аа» — ✕, к ней 🎙 можно смахнуть. */
 export function VoiceBar({ composer: c, onType }: Props) {
   const { colors, text } = useTheme();
   const styles = useStyles();
@@ -19,9 +19,9 @@ export function VoiceBar({ composer: c, onType }: Props) {
   const drag = useSharedValue(0);
   const heard = listening && c.text.trim() !== '';
 
-  // Пока слушает — стоп, услышанное остаётся в поле
-  const type = () => {
-    if (listening) c.focusField();
+  // Тап по словам под 🎙: запись стоп, услышанное остаётся в поле — поправить руками
+  const fixHeard = () => {
+    c.focusField();
     onType();
   };
 
@@ -38,36 +38,54 @@ export function VoiceBar({ composer: c, onType }: Props) {
 
   return (
     <View style={styles.bar}>
-      <Pressable
-        onPress={type}
-        accessibilityRole="button"
-        accessibilityLabel={copy.a11y.typeTask}
-        style={({ pressed }) => [styles.side, pressed && styles.pressed]}
-      >
-        <Text style={text.buttonSecondary}>{copy.composer.typeButton}</Text>
-      </Pressable>
+      {listening ? (
+        <View style={styles.cancel}>
+          <CancelSwipe held={c.mic.held} drag={drag} onPress={c.cancelVoice} />
+        </View>
+      ) : (
+        <Pressable
+          onPress={onType}
+          accessibilityRole="button"
+          accessibilityLabel={copy.a11y.typeTask}
+          style={({ pressed }) => [styles.side, pressed && styles.pressed]}
+        >
+          <Text style={text.buttonSecondary}>{copy.composer.typeButton}</Text>
+        </Pressable>
+      )}
       <View style={styles.center}>
         {/* Высота — как у слушающей: кнопка растёт, а панель не прыгает */}
         <View style={styles.mic}>
           <MicButton
             big
             listening={listening}
+            held={c.mic.held}
             level={c.mic.level}
             drag={drag}
             onPress={toggleVoice}
+            onHold={c.holdVoice}
+            onRelease={c.releaseVoice}
             onCancel={c.cancelVoice}
           />
         </View>
         {heard ? (
-          <Text style={[text.body, styles.heard]} numberOfLines={2}>
-            {c.text}
-          </Text>
+          <Pressable
+            onPress={fixHeard}
+            accessibilityRole="button"
+            accessibilityHint={copy.voice.fixHeard}
+            style={({ pressed }) => pressed && styles.pressed}
+          >
+            <Text style={[text.body, styles.heard]} numberOfLines={2}>
+              {c.text}
+            </Text>
+          </Pressable>
         ) : (
-          <Text style={[text.mono, styles.caption]}>{copy.voice.touchAndSpeak}</Text>
+          <Text style={[text.mono, styles.caption]}>
+            {listening ? copy.voice.speak : copy.voice.touchAndSpeak}
+          </Text>
         )}
       </View>
       {listening ? (
-        <CancelSwipe round drag={drag} onPress={c.cancelVoice} />
+        <View style={styles.blank} />
       ) : (
         <Pressable
           onPress={openCamera}
@@ -102,6 +120,16 @@ const useStyles = themedStyles(({ colors }) => ({
     borderWidth: 1,
     borderColor: colors.lineStrong,
     backgroundColor: colors.surface,
+  },
+  // ✕ — на месте «Аа», но вровень с 🎙: слова под ней занимают то строку, то две. Стрелки выступают вправо
+  cancel: {
+    width: size.voiceSide,
+    alignSelf: 'flex-start',
+    marginTop: (size.voiceBigListening - size.voiceSide) / 2,
+  },
+  // Вместо 📷: 🎙 остаётся по центру
+  blank: {
+    width: size.voiceSide,
   },
   center: {
     flex: 1,

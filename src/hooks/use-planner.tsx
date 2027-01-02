@@ -88,7 +88,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     cleanupPhotos(photoNames(db));
   }, [db]);
-  useWidget(data, settings.theme);
+  useWidget(data, settings);
   const commit = (changes: Changes) => {
     writeChanges(db, changes); // сначала база: упала запись — память не трогаем
     setData((d) => applyChanges(d, changes));

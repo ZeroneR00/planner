@@ -26,7 +26,7 @@ internal enum class Kind { LIST, NUMBERED, NOW, CAPTURE }
 abstract class TodayWidgetProvider internal constructor(private val kind: Kind) : AppWidgetProvider() {
   override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
     for (id in ids) TodayWidgets.render(context, manager, id, kind)
-    TodayWidgets.armMidnight(context)
+    TodayWidgets.armNext(context)
   }
 
   // Растянули или сжали — пересчитать, сколько строк влезает
@@ -87,17 +87,20 @@ internal object TodayWidgets {
     CaptureWidget::class.java to Kind.CAPTURE,
   )
 
-  /** Перерисовать все виджеты Джарвиса на рабочем столе. */
+  /** Перерисовать строку в шторке и все виджеты Джарвиса на рабочем столе. */
   fun updateAll(context: Context) {
-    val manager = AppWidgetManager.getInstance(context) ?: return
-    var any = false
-    for ((provider, kind) in PROVIDERS) {
-      for (id in manager.getAppWidgetIds(ComponentName(context, provider))) {
-        render(context, manager, id, kind)
-        any = true
+    var any = QuickRow.update(context)
+    // На телефоне без виджетов менеджера может и не быть — строка от него не зависит
+    val manager = AppWidgetManager.getInstance(context)
+    if (manager != null) {
+      for ((provider, kind) in PROVIDERS) {
+        for (id in manager.getAppWidgetIds(ComponentName(context, provider))) {
+          render(context, manager, id, kind)
+          any = true
+        }
       }
     }
-    if (any) armMidnight(context)
+    if (any) armNext(context)
   }
 
   fun render(context: Context, manager: AppWidgetManager, id: Int, kind: Kind) {
@@ -109,19 +112,23 @@ internal object TodayWidgets {
     }
   }
 
-  /** Новый день — новые дела: будильник на 00:00:02. Не будит телефон — сработает, когда его возьмут в руки. */
-  fun armMidnight(context: Context) {
+  /**
+   * Когда перерисовать: новый день — новые дела (00:00:02), а в шторке наступило время ближайшего дела —
+   * показать следующее. Не будит телефон — сработает, когда его возьмут в руки.
+   */
+  fun armNext(context: Context) {
     val alarms = context.getSystemService(AlarmManager::class.java) ?: return
-    val midnight = Calendar.getInstance().apply {
-      add(Calendar.DAY_OF_YEAR, 1)
-      set(Calendar.HOUR_OF_DAY, 0)
-      set(Calendar.MINUTE, 0)
+    val next = QuickRow.nextMinutes(context)
+    val at = Calendar.getInstance().apply {
+      if (next == null) add(Calendar.DAY_OF_YEAR, 1)
+      set(Calendar.HOUR_OF_DAY, (next ?: 0) / 60)
+      set(Calendar.MINUTE, (next ?: 0) % 60)
       set(Calendar.SECOND, 2)
       set(Calendar.MILLISECOND, 0)
     }
     val intent = Intent(context, WidgetActionReceiver::class.java).setAction(WidgetActionReceiver.REFRESH)
     val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    alarms.set(AlarmManager.RTC, midnight.timeInMillis, pending)
+    alarms.set(AlarmManager.RTC, at.timeInMillis, pending)
   }
 
   private fun build(context: Context, manager: AppWidgetManager, id: Int, kind: Kind): RemoteViews {
@@ -330,7 +337,7 @@ internal object TodayWidgets {
   }
 
   // Пакет свой у «Джарвиса» и «Джарвис Dev» — берём из контекста
-  private fun openApp(context: Context): PendingIntent? {
+  fun openApp(context: Context): PendingIntent? {
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
     return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

@@ -13,11 +13,16 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -32,34 +37,50 @@ import java.util.UUID
 /**
  * Плашка записи поверх рабочего стола: 🎙 — слушает, «+» — поле. Без React: появляется сразу, а JS тем временем
  * запускается в фоне. Сама ничего не разбирает — кладёт текст в очередь, JS отвечает, куда легло дело.
+ * После записи — окошко «✓ Записал»: «Изменить», «Убрать», ✕; рабочий стол под ним уже нажимается.
  */
 internal class CaptureActivity : Activity(), SpeechSession.Listener {
-  /** IDLE — ждём ответа про микрофон, CLOSED — уже уходим, всё решено. */
-  private enum class State { IDLE, LISTENING, TYPING, SAVING, DONE, ERROR, CLOSED }
+  /** IDLE — ждём ответа про микрофон, DONE и REMOVED — окошко, CLOSED — уже уходим, всё решено. */
+  private enum class State { IDLE, LISTENING, TYPING, SAVING, DONE, REMOVED, ERROR, CLOSED }
 
   private val main = Handler(Looper.getMainLooper())
   private val closeSoon = Runnable { close() }
-  private val savedAnyway = Runnable {
-    // Джарвис не ответил — запись в очереди и не пропадёт
-    CaptureLink.stopWaiting()
-    showDone(shownText, null)
-  }
+  // Джарвис не ответил — запись в очереди и не пропадёт. Ответит позже — окошко дополнится
+  private val savedAnyway = Runnable { showDone(said, null) }
+
+  // Таяние окошка — по часам, а не цепочкой анимаций: при выключенных в телефоне анимациях
+  // цепочка закончилась бы сразу и окошко не успели бы увидеть
+  private val fadeCard = Runnable { card.animate().alpha(CARD_DIM).setDuration(CARD_FADE_MS).start() }
+  private val hideCard = Runnable { card.animate().alpha(0f).setDuration(CARD_OUT_MS).start() }
 
   private var state = State.IDLE
   private var session: SpeechSession? = null
   private var askingAccess = false
-  private var shownText = ""
+
+  /** Последняя запись: фраза как сказано или напечатано и то, что ушло в очередь. */
+  private var said = ""
+  private var sent: JSONObject? = null
+
+  /** «Изменить»: id записи, которую заменит новая. Не отправил — она остаётся. */
+  private var replaces: String? = null
+  private var cardShownAt = 0L
 
   private lateinit var colors: Colors
   private lateinit var texts: PanelTexts
   private lateinit var status: TextView
   private lateinit var text: TextView
-  private lateinit var note: TextView
   private lateinit var input: EditText
-  private lateinit var cancel: TextView
+  private lateinit var panel: View
+  private lateinit var cancel: View
   private lateinit var action: View
   private lateinit var actionFill: ImageView
   private lateinit var actionIcon: ImageView
+  private lateinit var card: View
+  private lateinit var cardHead: TextView
+  private lateinit var cardTitle: TextView
+  private lateinit var cardWhen: TextView
+  private lateinit var cardEdit: TextView
+  private lateinit var cardRemove: TextView
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -68,12 +89,18 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
     texts = PanelTexts.load(this)
     status = findViewById(R.id.jc_status)
     text = findViewById(R.id.jc_text)
-    note = findViewById(R.id.jc_note)
     input = findViewById(R.id.jc_input)
     cancel = findViewById(R.id.jc_cancel)
     action = findViewById(R.id.jc_action)
     actionFill = findViewById(R.id.jc_action_fill)
     actionIcon = findViewById(R.id.jc_action_icon)
+    panel = findViewById(R.id.jc_panel)
+    card = findViewById(R.id.jc_card)
+    cardHead = findViewById(R.id.jc_card_head)
+    cardTitle = findViewById(R.id.jc_card_title)
+    cardWhen = findViewById(R.id.jc_card_when)
+    cardEdit = findViewById(R.id.jc_card_edit)
+    cardRemove = findViewById(R.id.jc_card_remove)
     paint()
     fitKeyboard()
 
@@ -84,8 +111,13 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
       if (id == EditorInfo.IME_ACTION_SEND) send()
       id == EditorInfo.IME_ACTION_SEND
     }
+    // Второй тап подряд уже не про эту кнопку: состояние сменилось
+    cardEdit.setOnClickListener {
+      if (state == State.DONE) editSent() else if (state == State.REMOVED) putBack()
+    }
+    cardRemove.setOnClickListener { if (state == State.DONE) removeSent() }
+    findViewById<View>(R.id.jc_card_close).setOnClickListener { close() }
 
-    val panel = findViewById<View>(R.id.jc_panel)
     panel.translationY = 120 * resources.displayMetrics.density
     panel.alpha = 0f
     panel.animate().translationY(0f).alpha(1f).setDuration(180).start()
@@ -104,7 +136,10 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
   }
 
   private fun begin(intent: Intent?) {
-    main.removeCallbacks(closeSoon)
+    // Прошлую запись больше не показываем: ответ о ней придёт уже в очередь
+    CaptureLink.stopWaiting()
+    replaces = null
+    showPanel()
     if (intent?.getStringExtra(EXTRA_MODE) == MODE_TEXT) {
       showTyping(WidgetStore.draft(this), null)
     } else {
@@ -123,7 +158,7 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
       return
     }
     state = State.LISTENING
-    show(status = texts.listening, words = "", mic = true, fill = colors.danger)
+    show(status = texts.listening, words = "", icon = R.drawable.jarvis_widget_tick, label = texts.stop)
     CaptureLink.onStart?.invoke()
     session = SpeechSession(this, this).also { it.start() }
   }
@@ -178,7 +213,9 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
     when (state) {
       State.LISTENING -> session?.stop()
       State.TYPING -> if (input.text.isBlank()) cancelAll() // написанное мимо пальца не теряем
-      State.DONE, State.ERROR -> close()
+      State.ERROR -> close()
+      // Случайный второй тап сразу после записи окошко не закрывает
+      State.DONE, State.REMOVED -> if (SystemClock.uptimeMillis() - cardShownAt > CARD_TAP_MS) close()
       else -> Unit
     }
   }
@@ -198,12 +235,38 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
     if (typed.isNotEmpty()) save(typed, spoken = false)
   }
 
-  /** «Отменить» и «Назад»: ничего не записываем. */
+  /** ✕ и «Назад»: ничего не записываем. */
   private fun cancelAll() {
     session?.abort()
     session = null
     if (state == State.TYPING) WidgetStore.setDraft(this, "")
     close()
+  }
+
+  // --- Кнопки окошка
+
+  private fun editSent() {
+    val last = sent ?: return
+    CaptureLink.stopWaiting()
+    replaces = last.getString("id")
+    showPanel()
+    showTyping(said, null)
+  }
+
+  /** В той же очереди, что и запись: убирается, даже если Джарвис её ещё не разобрал. */
+  private fun removeSent() {
+    val last = sent ?: return
+    CaptureLink.stopWaiting()
+    WidgetStore.addCapture(this, JSONObject().put("kind", "remove").put("id", last.getString("id")))
+    HeadlessRunner.request(applicationContext)
+    state = State.REMOVED
+    showCard(head = texts.removed, title = null, whenText = null, clearMs = REMOVED_MS)
+  }
+
+  /** «Вернуть» — та же запись заново, с тем же днём и временем; голосом второй раз не отвечаем. */
+  private fun putBack() {
+    val last = sent ?: return
+    save(JSONObject(last.toString()).put("spoken", false))
   }
 
   @Deprecated("Deprecated in Java")
@@ -219,7 +282,7 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
     overridePendingTransition(0, android.R.anim.fade_out)
   }
 
-  /** Ушли с плашки, не нажав «Отменить»: сказанное записываем, недопечатанное ждёт следующего «+». */
+  /** Ушли с плашки, не нажав ✕: сказанное записываем, недопечатанное ждёт следующего «+». */
   override fun onStop() {
     super.onStop()
     if (isChangingConfigurations || (state == State.IDLE && askingAccess)) return
@@ -228,9 +291,10 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
     when (state) {
       State.LISTENING -> {
         val heard = session?.heard.orEmpty()
-        if (heard.isNotBlank()) enqueue(heard, spoken = true)
+        if (heard.isNotBlank()) enqueue(capture(heard, spoken = true))
       }
-      State.TYPING -> WidgetStore.setDraft(this, input.text.toString())
+      // Недоделанная правка — не черновик: прежняя запись цела
+      State.TYPING -> if (replaces == null) WidgetStore.setDraft(this, input.text.toString())
       else -> Unit
     }
     session?.abort()
@@ -241,17 +305,19 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
 
   // --- Запись
 
-  private fun enqueue(value: String, spoken: Boolean, wait: Boolean = false) {
-    val id = UUID.randomUUID().toString()
+  /** WidgetCapture в src/lib/widget.ts. */
+  private fun capture(value: String, spoken: Boolean): JSONObject {
     val now = Date()
-    val capture = JSONObject()
-      .put("id", id)
+    return JSONObject()
+      .put("id", UUID.randomUUID().toString())
       .put("text", value)
       .put("spoken", spoken)
       .put("date", SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now))
       .put("time", SimpleDateFormat("HH:mm", Locale.US).format(now))
-    // Ждать начинаем до очереди: живой Джарвис может ответить сразу
-    if (wait) CaptureLink.wait(id, this)
+      .putOpt("replaces", replaces)
+  }
+
+  private fun enqueue(capture: JSONObject) {
     WidgetStore.addCapture(this, capture)
     HeadlessRunner.request(applicationContext)
   }
@@ -259,72 +325,166 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
   private fun save(value: String, spoken: Boolean) {
     WidgetStore.setDraft(this, "")
     hideKeyboard()
-    state = State.SAVING
-    shownText = value
-    val wait = HeadlessRunner.canRun(applicationContext)
-    show(status = texts.saving, words = value, mic = spoken, fill = colors.accent)
-    cancel.visibility = View.INVISIBLE
-    enqueue(value, spoken, wait)
-    if (wait) main.postDelayed(savedAnyway, ANSWER_WAIT_MS) else showDone(value, null)
+    said = value
+    save(capture(value, spoken))
   }
 
-  /** Ответ JS, см. CaptureResult в src/lib/widget.ts. */
+  private fun save(capture: JSONObject) {
+    sent = capture
+    state = State.SAVING
+    val wait = HeadlessRunner.canRun(applicationContext)
+    // «Вернуть» нажали в окошке — оно и остаётся на экране, пока Джарвис записывает
+    if (panel.visibility == View.VISIBLE) {
+      show(status = texts.saving, words = said, icon = null, label = null)
+    } else {
+      stopCard()
+    }
+    // Ждать начинаем до очереди: живой Джарвис может ответить сразу
+    if (wait) CaptureLink.wait(capture.getString("id"), this)
+    enqueue(capture)
+    if (wait) main.postDelayed(savedAnyway, ANSWER_WAIT_MS) else showDone(said, null)
+  }
+
+  /** Ответ JS, см. CaptureResult в src/lib/widget.ts. Мог прийти, когда окошко уже на экране. */
   internal fun showResult(result: JSONObject) {
+    val shown = state == State.SAVING || state == State.DONE
     if (result.optString("kind") == "added") {
-      if (state == State.SAVING) showDone(result.optString("title"), result.optString("when"))
+      if (shown) showDone(result.optString("title"), result.optString("when"))
       return
     }
     // Названия нет, JS запись не сохранил: дать дописать, а если плашку закрыли — оставить черновиком
-    if (state == State.SAVING) showTyping(shownText, texts.noTitle) else WidgetStore.setDraft(this, shownText)
+    when {
+      shown -> {
+        showPanel()
+        showTyping(said, texts.noTitle)
+      }
+      // «Изменить» успели нажать раньше ответа: заменять нечего
+      state == State.TYPING -> replaces = null
+      state == State.CLOSED && replaces == null -> WidgetStore.setDraft(this, said)
+    }
   }
 
-  // --- Вид
+  // --- Окошко «✓ Записал»
 
   private fun showDone(title: String, whenText: String?) {
     main.removeCallbacks(savedAnyway)
     state = State.DONE
-    show(status = "✓ ${texts.saved}", words = title, mic = true, fill = colors.accent)
-    status.setTextColor(colors.accent)
-    cancel.visibility = View.INVISIBLE
-    action.visibility = View.INVISIBLE
-    if (!whenText.isNullOrEmpty()) {
-      note.text = whenText
-      note.visibility = View.VISIBLE
+    replaces = null
+    showCard(head = "✓ ${texts.saved}", title = title, whenText = whenText, clearMs = CARD_CLEAR_MS)
+  }
+
+  private fun showCard(head: String, title: String?, whenText: String?, clearMs: Long) {
+    val removed = state == State.REMOVED
+    cardHead.text = head
+    cardHead.setTextColor(if (removed) colors.text else colors.accent)
+    cardTitle.text = title.orEmpty()
+    cardTitle.visibility = if (title.isNullOrEmpty()) View.GONE else View.VISIBLE
+    cardWhen.text = whenText.orEmpty()
+    cardWhen.visibility = if (whenText.isNullOrEmpty()) View.GONE else View.VISIBLE
+    cardEdit.text = if (removed) texts.back else texts.edit
+    cardRemove.visibility = if (removed) View.GONE else View.VISIBLE
+    fitWindow(small = true)
+    cardShownAt = SystemClock.uptimeMillis()
+    startCard(clearMs)
+  }
+
+  /** Чётко, потом медленно тает и резко исчезает. */
+  private fun startCard(clearMs: Long) {
+    stopCard()
+    val clear = readingTime(clearMs)
+    main.postDelayed(fadeCard, clear)
+    main.postDelayed(hideCard, clear + CARD_FADE_MS)
+    main.postDelayed(closeSoon, clear + CARD_FADE_MS + CARD_OUT_MS)
+  }
+
+  private fun stopCard() {
+    main.removeCallbacks(fadeCard)
+    main.removeCallbacks(hideCard)
+    main.removeCallbacks(closeSoon)
+    card.animate().cancel()
+    card.alpha = 1f
+  }
+
+  // Коснулись окошка — снова чёткое, отсчёт сначала
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+      if (state == State.DONE) startCard(CARD_CLEAR_MS)
+      if (state == State.REMOVED) startCard(REMOVED_MS)
     }
-    main.postDelayed(closeSoon, DONE_MS)
+    return super.dispatchTouchEvent(event)
+  }
+
+  // Сюда доходит только касание мимо сжатого окна — если телефон не отдал его рабочему столу
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (event.actionMasked == MotionEvent.ACTION_UP) tapOutside()
+    return true
+  }
+
+  /** В «Специальных возможностях» просят больше времени на чтение — даём. */
+  private fun readingTime(ms: Long): Long {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ms
+    val manager = getSystemService(AccessibilityManager::class.java) ?: return ms
+    val flags = AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS
+    return manager.getRecommendedTimeoutMillis(ms.toInt(), flags).toLong()
+  }
+
+  // --- Вид
+
+  /** Снова плашка во весь экран: слушать или печатать. */
+  private fun showPanel() {
+    main.removeCallbacks(savedAnyway)
+    stopCard()
+    fitWindow(small = false)
+  }
+
+  /**
+   * small — окно сжато до окошка и не затемняет: рабочий стол вокруг нажимается сразу.
+   * Иначе — во весь экран, тап мимо плашки наш.
+   */
+  private fun fitWindow(small: Boolean) {
+    panel.visibility = if (small) View.GONE else View.VISIBLE
+    card.visibility = if (small) View.VISIBLE else View.GONE
+    val height = if (small) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
+    window.setGravity(Gravity.BOTTOM)
+    window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, height)
+    window.setDimAmount(if (small) 0f else DIM)
+    if (small) {
+      window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+    } else {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+    }
   }
 
   private fun showError(message: String) {
     state = State.ERROR
-    show(status = message, words = "", mic = true, fill = colors.accent)
+    show(status = message, words = "", icon = R.drawable.jarvis_widget_mic, label = texts.mic)
     main.postDelayed(closeSoon, ERROR_MS)
   }
 
   private fun showTyping(value: String, message: String?) {
     main.removeCallbacks(savedAnyway)
     state = State.TYPING
-    show(status = message, words = "", mic = false, fill = colors.accent)
+    show(status = message, words = "", icon = R.drawable.jarvis_widget_send, label = texts.send)
     input.visibility = View.VISIBLE
     input.setText(value)
     input.setSelection(input.text.length)
     showKeyboard()
   }
 
-  private fun show(status: String?, words: String, mic: Boolean, fill: Int) {
+  /** icon — что на кнопке справа; null — записываем, нажимать нечего. */
+  private fun show(status: String?, words: String, icon: Int?, label: String?) {
     this.status.text = status.orEmpty()
     this.status.visibility = if (status == null) View.GONE else View.VISIBLE
     this.status.setTextColor(colors.secondary)
     showWords(words)
-    note.visibility = View.GONE
     input.visibility = View.GONE
-    cancel.visibility = View.VISIBLE
-    action.visibility = View.VISIBLE
+    cancel.visibility = if (icon == null) View.INVISIBLE else View.VISIBLE
+    action.visibility = if (icon == null) View.INVISIBLE else View.VISIBLE
     actionFill.animate().cancel()
     actionFill.scaleX = 1f
     actionFill.scaleY = 1f
-    actionFill.setColorFilter(fill)
-    actionIcon.setImageResource(if (mic) R.drawable.jarvis_widget_mic else R.drawable.jarvis_widget_send)
-    action.contentDescription = if (mic) texts.mic else texts.send
+    if (icon != null) actionIcon.setImageResource(icon)
+    action.contentDescription = label
   }
 
   private fun showWords(value: String) {
@@ -333,9 +493,9 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
   }
 
   private fun paint() {
-    findViewById<View>(R.id.jc_panel).backgroundTintList = ColorStateList.valueOf(colors.surface)
+    panel.backgroundTintList = ColorStateList.valueOf(colors.surface)
+    card.backgroundTintList = ColorStateList.valueOf(colors.surface)
     text.setTextColor(colors.text)
-    note.setTextColor(colors.secondary)
     input.setTextColor(colors.text)
     input.setHintTextColor(colors.secondary)
     input.hint = texts.placeholder
@@ -346,9 +506,20 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
     )
     input.setHorizontallyScrolling(false)
     input.maxLines = 5
-    cancel.text = texts.cancel
-    cancel.setTextColor(colors.text)
+    cancel.contentDescription = texts.cancel
+    findViewById<ImageView>(R.id.jc_cancel_fill).setColorFilter(colors.danger)
+    findViewById<ImageView>(R.id.jc_cancel_icon).setColorFilter(colors.mark)
+    actionFill.setColorFilter(colors.accent)
     actionIcon.setColorFilter(colors.mark)
+    cardTitle.setTextColor(colors.text)
+    cardWhen.setTextColor(colors.secondary)
+    cardEdit.setTextColor(colors.accent)
+    cardRemove.text = texts.remove
+    cardRemove.setTextColor(colors.text)
+    findViewById<ImageView>(R.id.jc_card_close).apply {
+      setColorFilter(colors.secondary)
+      contentDescription = texts.close
+    }
   }
 
   private fun panelColors(): Colors {
@@ -395,8 +566,16 @@ internal class CaptureActivity : Activity(), SpeechSession.Listener {
     private const val MODE_TEXT = "text"
     private const val REQUEST_MIC = 1
     private const val ANSWER_WAIT_MS = 6000L
-    private const val DONE_MS = 2200L
     private const val ERROR_MS = 4000L
+    private const val DIM = 0.45f // как backgroundDimAmount в styles.xml
+
+    // Таяние окошка — те же числа, что в src/components/added-card.tsx
+    private const val CARD_CLEAR_MS = 3500L
+    private const val CARD_FADE_MS = 2000L
+    private const val CARD_OUT_MS = 150L
+    private const val CARD_DIM = 0.35f
+    private const val REMOVED_MS = 3000L
+    private const val CARD_TAP_MS = 700L
 
     /** Кнопка виджета. data делает PendingIntent голоса и текста разными. */
     internal fun pending(context: Context, voice: Boolean): PendingIntent {

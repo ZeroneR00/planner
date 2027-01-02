@@ -1,24 +1,35 @@
-import type { ReactNode } from 'react';
+import { useState } from 'react';
 import { Keyboard, View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 
+import { AddedCard } from '@/components/added-card';
 import { CancelSwipe } from '@/components/cancel-swipe';
 import { ListenCatcher } from '@/components/listen-catcher';
 import { MicButton } from '@/components/mic-button';
+import { UndoBar } from '@/components/undo-bar';
 import type { Composer } from '@/hooks/use-composer';
 import { useKeyboardShown } from '@/hooks/use-keyboard-shown';
+import { usePlanner } from '@/hooks/use-planner';
 import { themedStyles, useTheme } from '@/hooks/use-theme';
+import { useUndo, type AddedNotice } from '@/hooks/use-undo';
+import { removeAdded } from '@/lib/added';
+import { copy } from '@/lib/copy';
 import { space } from '@/theme';
 
-type Props = { composer: Composer; children?: ReactNode };
+type Props = { composer: Composer };
 
 /**
- * Всё, что висит над списком у нижнего края: 🎙 справа и под ней плашка «Вернуть» (children).
+ * Всё, что висит над списком у нижнего края: 🎙 справа и под ней плашка «Вернуть» или окошко «✓ Записал».
  * Столбиком — плашка любой высоты поднимает кнопку, и они не налезают друг на друга.
- * Пока слушает — слева от 🎙 «Отменить», к ней 🎙 можно смахнуть; под ними слой «тап по списку — закончить».
+ * Пока слушает — слева от 🎙 ✕, к ней 🎙 можно смахнуть; под ними слой «тап по списку — закончить».
  */
-export function FloatingLayer({ composer: c, children }: Props) {
+export function FloatingLayer({ composer: c }: Props) {
   const { details } = useTheme();
+  const planner = usePlanner();
+  const undo = useUndo();
+  const { notice } = undo;
+  // Плашка ушла, пока держат 🎙, — её место остаётся до конца записи, иначе кнопка упала бы из-под пальца
+  const [noticeHeight, setNoticeHeight] = useState(0);
   const drag = useSharedValue(0);
   const styles = useStyles();
   const keyboardShown = useKeyboardShown();
@@ -38,6 +49,23 @@ export function FloatingLayer({ composer: c, children }: Props) {
     c.toggleVoice();
   };
 
+  const editAdded = ({ key, target }: AddedNotice) => {
+    undo.expire(key);
+    if (target.kind === 'rule') {
+      const rule = planner.rules.find((r) => r.id === target.id);
+      if (rule !== undefined) c.startRuleEdit(rule);
+      return;
+    }
+    const task = planner.tasks.find((t) => t.id === target.id);
+    if (task !== undefined) c.startEdit(task);
+  };
+
+  const removeNotice = ({ key, title, target }: AddedNotice) => {
+    const changes = removeAdded(planner, target.id);
+    if (changes === null) undo.expire(key);
+    else undo.commit(changes, copy.undo.removed(title));
+  };
+
   return (
     <>
       <ListenCatcher composer={c} />
@@ -45,17 +73,38 @@ export function FloatingLayer({ composer: c, children }: Props) {
       <View style={styles.layer} pointerEvents="box-none">
         {showMic && (
           <View style={styles.mic} pointerEvents="box-none">
-            {c.mic.listening && <CancelSwipe drag={drag} onPress={c.cancelVoice} />}
+            {c.mic.listening && <CancelSwipe held={c.mic.held} drag={drag} onPress={c.cancelVoice} />}
             <MicButton
               listening={c.mic.listening}
+              held={c.mic.held}
               level={c.mic.level}
               drag={drag}
               onPress={toggleVoice}
+              onHold={c.holdVoice}
+              onRelease={c.releaseVoice}
               onCancel={c.cancelVoice}
             />
           </View>
         )}
-        {children}
+        <View
+          pointerEvents="box-none"
+          onLayout={(e) => setNoticeHeight(e.nativeEvent.layout.height)}
+          style={[notice !== null && styles.notice, c.mic.listening && { minHeight: noticeHeight }]}
+        >
+          {notice?.kind === 'undo' && (
+            <UndoBar notice={notice} onUndo={undo.revert} onExpire={undo.expire} />
+          )}
+          {notice?.kind === 'added' && (
+            <AddedCard
+              key={notice.key}
+              notice={notice}
+              onTouch={() => undo.touch(notice.key)}
+              onEdit={() => editAdded(notice)}
+              onRemove={() => removeNotice(notice)}
+              onClose={() => undo.expire(notice.key)}
+            />
+          )}
+        </View>
       </View>
     </>
   );
@@ -67,14 +116,16 @@ const useStyles = themedStyles(() => ({
     left: space[12],
     right: space[12],
     bottom: space[8],
-    gap: space[12],
+  },
+  notice: {
+    paddingTop: space[12],
   },
   // Правый край — как у строк списка. Снизу запас: кольцо и ореол на громком голосе не заходят на поле
   mic: {
     alignSelf: 'flex-end',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space[24], // ореол на громком голосе не заходит на «Отменить»
+    gap: space[14],
     marginRight: space[4],
     marginBottom: space[12],
   },

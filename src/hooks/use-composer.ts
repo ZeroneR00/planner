@@ -28,6 +28,7 @@ import {
   type Hint,
   type When,
 } from '@/lib/composer';
+import { addedTarget } from '@/lib/added';
 import { copy } from '@/lib/copy';
 import { nowIso, nowTime } from '@/lib/dates';
 import {
@@ -40,7 +41,7 @@ import {
   type EditState,
 } from '@/lib/edit';
 import { makeId } from '@/lib/id';
-import { addedReply } from '@/lib/reply';
+import { addedReply, spokenWhen } from '@/lib/reply';
 import { addTask } from '@/lib/task-actions';
 import { timeGrid } from '@/lib/time-grid';
 import type { RepeatPattern, Rule, Task } from '@/lib/types';
@@ -72,9 +73,15 @@ export function useComposer() {
   const typing = hasText(draft);
 
   const add = (w: When, photo?: string) => {
-    planner.commit(addTask(planner, w, nowIso(), makeId, photo));
+    const changes = addTask(planner, w, nowIso(), makeId, photo);
+    planner.commit(changes);
     setDraft(emptyDraft);
     setSheet(null);
+    return addedTarget(changes);
+  };
+  // Напечатали или сняли — строка-подсказка; после голоса вместо неё окошко «✓ Записал»
+  const addWithHint = (w: When, photo?: string) => {
+    add(w, photo);
     setNotice(addedHint(w, today, planner.remindersOff));
   };
 
@@ -91,7 +98,16 @@ export function useComposer() {
         reply(copy.reply.noTitle);
         return;
       }
-      add(heard);
+      const target = add(heard);
+      setNotice(null);
+      if (target !== null) {
+        undo.showAdded({
+          title: heard.title,
+          when: spokenWhen(heard, today),
+          remindersOff: planner.remindersOff && heard.time !== null,
+          target,
+        });
+      }
       // Отвечаем только на голос: напечатал — и так смотришь на экран
       reply(addedReply(heard, today, picks.current++, planner.remindersOff));
     },
@@ -159,11 +175,11 @@ export function useComposer() {
       edit !== null
         ? editHint(when, today, edit.target.kind === 'rule')
         : voice.listening
-          ? listeningHint
+          ? listeningHint(voice.held)
           : typing
             ? whenHint(when, today)
             : notice,
-    mic: { available: voice.available, listening: voice.listening, level: voice.level },
+    mic: { available: voice.available, listening: voice.listening, held: voice.held, level: voice.level },
     sheet: showWhen ? sheet : null,
     chips: whenChips(today),
     selectedChip: chipKey(when.date, today),
@@ -204,9 +220,13 @@ export function useComposer() {
       setNotice(null);
       voice.toggle();
     },
+    // 🎙 держат — тишина запись не заканчивает; false — отпустили сразу, дальше без рук
+    holdVoice: (on: boolean) => voice.hold(on),
+    // Отпустили 🎙 или нажали ✓ — записать
+    releaseVoice: () => voice.release(),
     // Тап по экрану во время диктовки — закончить раньше: сказанное записывается
     finishVoice: () => voice.finish(),
-    // «Отменить» у 🎙 — оговорился: запись прервать, услышанное выбросить, ничего не добавлять
+    // ✕ у 🎙 — оговорился: запись прервать, услышанное выбросить, ничего не добавлять
     cancelVoice: () => {
       abortVoice();
       setDraft(emptyDraft);
@@ -244,7 +264,7 @@ export function useComposer() {
         setNotice({ accent: false, parts: [{ text: copy.photo.saveFailed }] });
         return;
       }
-      add(when, name);
+      addWithHint(when, name);
     },
     submit: () => {
       // Стрелка во время диктовки — закончить: задачу запишет конец диктовки, иначе она добавилась бы дважды
@@ -267,7 +287,7 @@ export function useComposer() {
         finishEdit(edit);
         return;
       }
-      add(when);
+      addWithHint(when);
     },
   };
 }

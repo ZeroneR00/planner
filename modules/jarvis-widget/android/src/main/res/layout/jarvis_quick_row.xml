@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Строка в шторке, см. QuickRow.kt. На Android 12+ свёрнутому уведомлению отведено 48dp.
+     Не влезло в одну строку — текст переносится на вторую -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="48dp"
+  android:gravity="center_vertical"
+  android:orientation="horizontal">
+
+  <TextView
+    android:id="@+id/jq_text"
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_weight="1"
+    android:ellipsize="end"
+    android:maxLines="2"
+    android:textColor="@color/jarvis_row_text"
+    android:textSize="14sp" />
+
+  <FrameLayout
+    android:id="@+id/jq_mic"
+    android:layout_width="48dp"
+    android:layout_height="match_parent">
+
+    <ImageView
+      android:layout_width="38dp"
+      android:layout_height="38dp"
+      android:layout_gravity="center"
+      android:importantForAccessibility="no"
+      android:src="@drawable/jarvis_widget_circle"
+      android:tint="@color/jarvis_row_accent" />
+
+    <ImageView
+      android:layout_width="20dp"
+      android:layout_height="20dp"
+      android:layout_gravity="center"
+      android:importantForAccessibility="no"
+      android:src="@drawable/jarvis_widget_mic"
+      android:tint="@color/jarvis_row_mark" />
+  </FrameLayout>
+
+  <FrameLayout
+    android:id="@+id/jq_add"
+    android:layout_width="48dp"
+    android:layout_height="match_parent">
+
+    <ImageView
+      android:layout_width="38dp"
+      android:layout_height="38dp"
+      android:layout_gravity="center"
+      android:importantForAccessibility="no"
+      android:src="@drawable/jarvis_widget_ring"
+      android:tint="@color/jarvis_row_ring" />
+
+    <ImageView
+      android:layout_width="18dp"
+      android:layout_height="18dp"
+      android:layout_gravity="center"
+      android:importantForAccessibility="no"
+      android:src="@drawable/jarvis_widget_plus"
+      android:tint="@color/jarvis_row_text" />
+  </FrameLayout>
+
+  <FrameLayout
+    android:id="@+id/jq_hide"
+    android:layout_width="44dp"
+    android:layout_height="match_parent">
+
+    <ImageView
+      android:layout_width="18dp"
+      android:layout_height="18dp"
+      android:layout_gravity="center"
+      android:importantForAccessibility="no"
+      android:src="@drawable/jarvis_widget_close"
+      android:tint="@color/jarvis_row_secondary" />
+  </FrameLayout>
+</LinearLayout>

@@ -8,7 +8,7 @@ import { ThemePicker } from '@/components/theme-picker';
 import { OwnVoiceNote, VoiceRow } from '@/components/voice-row';
 import { playSound, useJarvisVoice } from '@/hooks/use-jarvis-voice';
 import { usePlanner } from '@/hooks/use-planner';
-import { openReminderSound } from '@/hooks/use-reminders';
+import { askNotifications, openReminderSound } from '@/hooks/use-reminders';
 import { hush, say, sayWithPhone } from '@/hooks/use-reply';
 import { useTheme } from '@/hooks/use-theme';
 import { versionText } from '@/hooks/use-version';
@@ -49,6 +49,11 @@ export default function SettingsScreen() {
     // Включили — сразу слышно, что голос работает
     if (on) say(copy.reply.sample);
     else hush();
+  };
+  const toggleQuickRow = () => {
+    const on = !settings.quickRow;
+    changeSettings({ quickRow: on });
+    if (on) void askNotifications(settings);
   };
   // Выключили «Как в телефоне» — остаётся тема, что на экране, ничего не мигает
   const toggleFollowPhone = () => changeSettings({ theme: followPhone ? theme.name : 'system' });
@@ -93,6 +98,15 @@ export default function SettingsScreen() {
             onListen={() => listen(PHONE_VOICE)}
           />
           <Text style={[text.caption, styles.label]}>{copy.settings.fallbackNote}</Text>
+        </View>
+        <View style={styles.section}>
+          <Text style={text.section}>{copy.settings.quick}</Text>
+          <SettingRow
+            title={copy.settings.quickRow}
+            note={copy.settings.quickRowNote}
+            value={settings.quickRow}
+            onPress={toggleQuickRow}
+          />
         </View>
         <View style={styles.section}>
           <Text style={text.section}>{copy.settings.reminders}</Text>

@@ -48,12 +48,15 @@ describe('settingsToRows', () => {
       voiceReplies: false,
     });
     expect(
-      settingsFromRows(settingsToRows({ voiceReplies: true, voice: 'dmitri', theme: 'day', sound: 'bell' })),
+      settingsFromRows(
+        settingsToRows({ voiceReplies: true, voice: 'dmitri', theme: 'day', sound: 'bell', quickRow: false }),
+      ),
     ).toEqual({
       voiceReplies: true,
       voice: 'dmitri',
       theme: 'day',
       sound: 'bell',
+      quickRow: false,
     });
   });
 
@@ -70,6 +73,18 @@ describe('звук напоминаний', () => {
   it('читается как id, чужой — по умолчанию', () => {
     expect(settingsFromRows([{ key: 'reminder_sound', value: 'phone' }]).sound).toBe('phone');
     expect(settingsFromRows([{ key: 'reminder_sound', value: 'siren' }]).sound).toBe('soft');
+  });
+});
+
+describe('запись из шторки', () => {
+  it('по умолчанию включена, битое значение — тоже', () => {
+    expect(settingsFromRows([]).quickRow).toBe(true);
+    expect(settingsFromRows([{ key: 'quick_row', value: 'нет' }]).quickRow).toBe(true);
+  });
+
+  it("'0' — выключена", () => {
+    expect(settingsFromRows([{ key: 'quick_row', value: '0' }]).quickRow).toBe(false);
+    expect(settingsToRows({ quickRow: false })).toEqual([{ key: 'quick_row', value: '0' }]);
   });
 });
 

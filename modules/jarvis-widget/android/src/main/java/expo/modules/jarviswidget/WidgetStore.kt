@@ -7,7 +7,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * Снимок дел от JS, очереди отметок кружком и записей с плашки. Приложение, фоновая задача, приёмник
+ * Снимок дел от JS, очереди отметок кружком и записей с плашки, спрятана ли строка в шторке. Приложение, фоновая задача, приёмник
  * и плашка — в одном процессе, поэтому хватает @Synchronized.
  */
 internal object WidgetStore {
@@ -16,6 +16,7 @@ internal object WidgetStore {
   private const val ACTIONS = "actions"
   private const val CAPTURES = "captures"
   private const val DRAFT = "draft"
+  private const val ROW_HIDDEN = "row_hidden"
 
   private fun prefs(context: Context): SharedPreferences =
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -58,6 +59,15 @@ internal object WidgetStore {
   @Synchronized
   fun setDraft(context: Context, text: String) {
     prefs(context).edit().putString(DRAFT, text).commit()
+  }
+
+  /** День, на который ✕ спрятал строку в шторке. */
+  @Synchronized
+  fun rowHidden(context: Context): String? = prefs(context).getString(ROW_HIDDEN, null)
+
+  @Synchronized
+  fun setRowHidden(context: Context, date: String?) {
+    if (rowHidden(context) != date) prefs(context).edit().putString(ROW_HIDDEN, date).commit()
   }
 
   private fun add(context: Context, key: String, item: JSONObject) {

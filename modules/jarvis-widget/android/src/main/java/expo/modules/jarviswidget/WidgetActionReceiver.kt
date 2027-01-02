@@ -24,12 +24,14 @@ import com.facebook.react.jstasks.HeadlessJsTaskEventListener
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Кружок на виджете, будильник на полночь, перевод часов. */
+/** Кружок на виджете, ✕ строки в шторке, свой будильник, перевод часов, перезагрузка и обновление приложения. */
 class WidgetActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     when (intent.action) {
       TOGGLE -> toggle(context, intent)
-      // REFRESH, TIME_SET, TIMEZONE_CHANGED: день мог смениться — показать его дела
+      HIDE_ROW -> QuickRow.hide(context)
+      // REFRESH, TIME_SET, TIMEZONE_CHANGED: день мог смениться — показать его дела.
+      // BOOT_COMPLETED, MY_PACKAGE_REPLACED: строка в шторке и будильник пропали — поставить заново
       else -> TodayWidgets.updateAll(context)
     }
   }
@@ -53,6 +55,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
   companion object {
     const val TOGGLE = "expo.modules.jarviswidget.TOGGLE"
     const val REFRESH = "expo.modules.jarviswidget.REFRESH"
+    const val HIDE_ROW = "expo.modules.jarviswidget.HIDE_ROW"
     const val EXTRA_REF = "ref"
     const val EXTRA_DATE = "date"
     const val EXTRA_DONE = "done"

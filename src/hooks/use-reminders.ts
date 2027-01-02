@@ -168,6 +168,22 @@ async function ensureCategory(): Promise<void> {
   categoryReady = true;
 }
 
+/**
+ * Включили строку в шторке — без разрешения её не видно: спросить, а если система больше не спрашивает,
+ * открыть настройки приложения. Появится она сама, когда человек вернётся на экран.
+ */
+export async function askNotifications(sound: Sound): Promise<void> {
+  try {
+    await ensureChannel(sound); // без категории вопрос не появляется
+    const current = await getPermissionsAsync();
+    if (current.granted) return;
+    if (!current.canAskAgain) await Linking.openSettings();
+    else await requestPermissionsAsync();
+  } catch (error) {
+    if (__DEV__) console.warn('[напоминания] разрешение', error);
+  }
+}
+
 /** Разрешены ли уведомления прямо сейчас, без вопроса, — для ответа голосом. */
 export async function remindersAllowed(): Promise<boolean> {
   return (await getPermissionsAsync()).granted;
@@ -248,7 +264,7 @@ export async function runReminderAction(db: Db, reminderId: string, action: Remi
   const next = changes === null ? data : applyChanges(data, changes);
   // «Сделано» из шторки видно на виджете. До await: фоновая задача закроет базу после него
   const settings = loadSettings(db);
-  if (changes !== null) pushWidget(next, settings.theme);
+  if (changes !== null) pushWidget(next, settings);
   await syncReminders(next, settings);
 }
 

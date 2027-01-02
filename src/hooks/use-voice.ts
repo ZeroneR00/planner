@@ -4,6 +4,8 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Linking } from 'react-native';
 import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 
+import { onCaptureStart } from '@/hooks/use-widget';
+import { RELEASE_TAIL_MS } from '@/lib/mic-gesture';
 import {
   endsSpeech,
   micLevel,
@@ -29,15 +31,22 @@ type Handlers = {
 export type Voice = {
   available: boolean;
   listening: boolean;
+  held: boolean; // 🎙 держат — запись закончит отпускание, а не тишина
   level: SharedValue<number>; // громкость 0…1 — для пульсации кнопки
   toggle(): void;
+  hold(on: boolean): void; // палец лёг на 🎙 / отпустил, но запись идёт дальше без рук
+  release(): void; // отпустил 🎙 — дослушать последний слог и записать
   finish(): void; // закончить раньше — сказанное записывается
   abort(): void; // прервать — сказанное остаётся в поле
 };
 
-/** Диктовка: касание — слушаем, замолчал — фраза готова; тап по экрану — закончить раньше. */
+/**
+ * Диктовка: касание — слушаем. Держат 🎙 — до отпускания; без рук — замолчал, и фраза готова,
+ * а тап по экрану заканчивает раньше.
+ */
 export function useVoice(handlers: Handlers): Voice {
   const [listening, setListening] = useState(false);
+  const [held, setHeld] = useState(false);
   const level = useSharedValue(0);
   // Модуль один на приложение, а полей записи два («Сегодня» и «Впереди») —
   // события берёт только то, которое начало слушать
@@ -49,6 +58,10 @@ export function useVoice(handlers: Handlers): Voice {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Сказали «хватит» (тишина или тап) — дальше любая ошибка означает просто конец записи
   const stoppingRef = useRef(false);
+  // Распознавание уже запущено: до него (вопрос о разрешении) тишину не отсчитываем
+  const startedRef = useRef(false);
+  // held — держат, тишина не считается; released — отпустили, дослушиваем RELEASE_TAIL_MS; free — без рук
+  const modeRef = useRef<'free' | 'held' | 'released'>('free');
 
   const stop = () => {
     stoppingRef.current = true;
@@ -60,11 +73,20 @@ export function useVoice(handlers: Handlers): Voice {
     timerRef.current = setTimeout(stop, ms);
   };
 
+  // Сколько ещё ждать слов; без рук — начинает сначала, в остальных случаях запись закончит палец
+  const waitForSpeech = () => {
+    if (modeRef.current !== 'free') return;
+    stopIn(shownRef.current === '' ? START_WAIT_MS : SILENCE_MS);
+  };
+
   const reset = useCallback(() => {
     activeRef.current = false;
+    startedRef.current = false;
+    modeRef.current = 'free';
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     timerRef.current = null;
     setListening(false);
+    setHeld(false);
     level.set(0);
   }, [level]);
 
@@ -80,7 +102,7 @@ export function useVoice(handlers: Handlers): Voice {
     if (shown === shownRef.current) return;
     // Новые слова — тишина отсчитывается заново
     shownRef.current = shown;
-    stopIn(SILENCE_MS);
+    waitForSpeech();
     handlers.onText(shown);
   });
 
@@ -121,6 +143,9 @@ export function useVoice(handlers: Handlers): Voice {
 
   const abortOnUnmount = useEffectEvent(abort);
 
+  // Запись с рабочего стола или из шторки тоже слушает — микрофон один, поэтому уступаем ей
+  useEffect(() => onCaptureStart(abort), [abort]);
+
   useEffect(() => {
     if (speech === null) return;
     const subs = [
@@ -146,7 +171,7 @@ export function useVoice(handlers: Handlers): Voice {
     const permission = await speech.requestPermissionsAsync();
     if (!activeRef.current) return;
     if (!permission.granted) {
-      activeRef.current = false;
+      reset();
       // Система больше не спрашивает — открываем настройки приложения
       if (!permission.canAskAgain) void Linking.openSettings();
       handlers.onError('noAccess');
@@ -165,17 +190,39 @@ export function useVoice(handlers: Handlers): Voice {
       continuous: true,
       volumeChangeEventOptions: { enabled: true, intervalMillis: 100 },
     });
-    stopIn(START_WAIT_MS);
+    startedRef.current = true;
+    waitForSpeech();
+  };
+
+  const hold = (on: boolean) => {
+    if (!activeRef.current) return;
+    modeRef.current = on ? 'held' : 'free';
+    setHeld(on);
+    if (on) {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+      timerRef.current = null;
+    } else if (startedRef.current) {
+      waitForSpeech();
+    }
+  };
+
+  const release = () => {
+    if (!activeRef.current) return;
+    modeRef.current = 'released';
+    stopIn(RELEASE_TAIL_MS);
   };
 
   return {
     available: speech !== null,
     listening,
+    held,
     level,
     toggle: () => {
       if (activeRef.current) stop();
       else void start();
     },
+    hold,
+    release,
     finish: () => {
       if (activeRef.current) stop();
     },

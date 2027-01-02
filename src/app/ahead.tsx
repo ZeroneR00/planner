@@ -8,12 +8,10 @@ import { FloatingLayer } from '@/components/floating-layer';
 import { Icon } from '@/components/icon';
 import { ListenCatcher } from '@/components/listen-catcher';
 import { RepeatList } from '@/components/repeat-list';
-import { UndoBar } from '@/components/undo-bar';
 import { useAhead } from '@/hooks/use-ahead';
 import { useComposer } from '@/hooks/use-composer';
 import { RevealScrollContext, useFlash, useRevealScroll } from '@/hooks/use-reveal';
 import { useTheme } from '@/hooks/use-theme';
-import { useUndo } from '@/hooks/use-undo';
 import { copy } from '@/lib/copy';
 import { pressedOpacity, size, space, touch } from '@/theme';
 
@@ -21,7 +19,6 @@ export default function AheadScreen() {
   const { colors, text } = useTheme();
   const ahead = useAhead();
   const composer = useComposer();
-  const undo = useUndo();
   const flash = useFlash();
   const { scrollRef, reveal } = useRevealScroll();
   return (
@@ -66,9 +63,7 @@ export default function AheadScreen() {
                 />
               </RevealScrollContext>
             </ScrollView>
-            <FloatingLayer composer={composer}>
-              <UndoBar notice={undo.notice} onUndo={undo.revert} onExpire={undo.expire} />
-            </FloatingLayer>
+            <FloatingLayer composer={composer} />
           </View>
         </View>
         <Composer composer={composer} />
